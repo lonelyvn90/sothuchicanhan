@@ -211,6 +211,20 @@ button:disabled{opacity:.55}
 .tabs button{padding:8px 0 10px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button span{font-size:20px;filter:grayscale(1);opacity:.6}
 .tabs button.on{color:var(--accent);font-weight:700}.tabs button.on span{filter:none;opacity:1}
+/* Bàn phím máy tính khi nhập số tiền */
+.calc{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.18);border-radius:18px 18px 0 0;
+  padding:8px 10px calc(10px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;transform:translateY(110%);visibility:hidden;transition:transform .18s ease-out,visibility .18s;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.calc.show{transform:none;visibility:visible}
+.ctop{display:flex;align-items:center;gap:8px;padding:0 4px 8px;min-height:38px}
+.cexp{flex:1;min-width:0;color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cres{font-size:21px;font-weight:800;white-space:nowrap}
+.ckeys{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.ckeys button{height:48px;border-radius:12px;font-size:21px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.ckeys button:active{filter:brightness(.9)}
+.ckeys .op{color:var(--accent);background:var(--accent-soft);font-weight:700}
+.ckeys .ac{color:var(--red)}
+.ckeys .ok{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-size:17px}
+body.calcon #app{padding-bottom:calc(370px + env(safe-area-inset-bottom))}
 .toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:9;white-space:nowrap}
 .toast.show{opacity:1}
 .empty{color:var(--muted);text-align:center;padding:12px 0;font-size:14px}
@@ -225,6 +239,12 @@ button:disabled{opacity:.55}
 .fx.done .bd b,.fx.done .am{color:var(--muted)}
 .fx .pay{background:var(--accent);color:var(--on-accent);border-radius:9px;padding:7px 11px;font-weight:600;font-size:13px;flex:none}
 .fx .okb{color:var(--green);font-weight:600;font-size:12.5px;padding:7px 2px;flex:none;white-space:nowrap}
+.fxsub{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:14px;padding-top:10px;border-top:2px solid var(--line);font-size:13.5px}.fxsub small{color:var(--muted)}
+.ch+.fxsub{margin-top:4px;padding-top:0;border-top:0}.fxsub+.fx,.fxsub+.wkrow,.fxsub+.wkrow .fx{border-top:0}
+.wkrow{border-top:1px solid var(--line);padding-bottom:9px}.wkrow .fx{border-top:0;padding-bottom:5px}.fx .am small{color:var(--muted);font-weight:500;font-size:11.5px}
+.wks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 5px}
+.wkb{border:1px solid var(--accent);color:var(--accent);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:600;background:var(--card)}
+.wkb.now{background:var(--accent);color:var(--on-accent)}.wkb.late{border-color:var(--red);color:var(--red)}.wkb.ok{border-color:var(--line);color:var(--green);background:var(--bg)}.wkb.plan{border:1px dashed var(--line);color:var(--muted);font-weight:500}
 .fxform{border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:10px;background:var(--accent-soft)}
 .logo{display:grid;place-items:center;width:100%;height:100%;border-radius:11px;color:#fff;font-weight:800;letter-spacing:-.02em;line-height:1;text-align:center;overflow:hidden}
 .aic:has(.lg){width:62px;background:#fff;border:1px solid var(--line);padding:3px 4px}
@@ -269,6 +289,7 @@ button:disabled{opacity:.55}
   <button data-act="tab" data-view="market"><span>📈</span>Thị trường</button>
 </div></nav>
 <input type="file" id="imp" accept=".json,application/json" hidden>
+<div id="calc" class="calc" role="group" aria-label="Máy tính"></div>
 <div id="toast" class="toast"></div>
 <script>
 const KEY='sothuchi_v1';
@@ -339,7 +360,26 @@ const dmy=s=>dm(s)+'/'+s.slice(0,4);
 const mLabel=mk=>'Tháng '+(+mk.slice(5))+'/'+mk.slice(0,4);
 const fmtN=n=>Math.round(n||0).toLocaleString('vi-VN');
 const fmt=n=>(n<0?'−':'')+fmtN(Math.abs(n))+'đ';
-function parseAmt(s){s=String(s||'').toLowerCase().replace(/\s|đ|vnd/g,'');if(!s)return 0;const m=s.match(/^([\d.,]+)(k|tr|m)?$/);if(!m)return 0;if(m[2]){const v=parseFloat(m[1].replace(',','.'));return Math.round(v*(m[2]==='k'?1e3:1e6))||0}return +m[1].replace(/[.,]/g,'')||0}
+/* Phép tính trong ô tiền: 120.000 + 35k × 2 (nhân chia trước, cộng trừ sau; dấu thừa ở cuối được bỏ qua) */
+const OPS=/[+\-−*×\/÷]/;
+function calcExpr(s){
+  const tk=s.match(/[\d.,]+(?:k|tr|m)?|[+\-−*×\/÷]/g)||[];if(tk.join('')!==s)return 0;
+  while(tk.length&&OPS.test(tk[tk.length-1]))tk.pop();
+  const val=t=>/^\d+,\d{1,2}$/.test(t)?parseFloat(t.replace(',','.')):parseAmt(t);
+  let sum=0,cur=null,sg=1,op='';
+  for(const t of tk){
+    if(OPS.test(t)){if(cur===null||op)return 0;op=t;continue}
+    const v=val(t);
+    if(cur===null)cur=v;
+    else if(op==='*'||op==='×')cur*=v;
+    else if(op==='/'||op==='÷'){if(!v)return 0;cur/=v}
+    else if(op){sum+=sg*cur;sg=op==='+'?1:-1;cur=v}
+    else return 0;
+    op='';
+  }
+  return cur===null?0:Math.max(0,Math.round(sum+sg*cur));
+}
+function parseAmt(s){s=String(s||'').toLowerCase().replace(/\s|đ|vnd/g,'');if(!s)return 0;if(OPS.test(s))return calcExpr(s);const m=s.match(/^([\d.,]+)(k|tr|m)?$/);if(!m)return 0;if(m[2]){const v=parseFloat(m[1].replace(',','.'));return Math.round(v*(m[2]==='k'?1e3:1e6))||0}return +m[1].replace(/[.,]/g,'')||0}
 
 function load(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):null}catch(e){return null}}
 /* Ghi nhận thay đổi để gộp dữ liệu giữa các máy:
@@ -347,13 +387,17 @@ function load(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):nul
    - tài khoản, khoản hằng tháng, mẫu ghi nhanh…: state.cfgAt = lúc sửa gần nhất */
 const CFG_KEYS=['setup','startDate','accounts','loans','recurring','quick','fuel','fuelDate','food','cars','carSearch','pdebts','accSort','closed'];
 const cfgOf=s=>JSON.stringify(CFG_KEYS.map(k=>s[k]===undefined?null:s[k]));
-const snap=s=>s&&s.tx?{cfg:cfgOf(s),tx:new Map(s.tx.map(t=>[t.id,JSON.stringify(t)]))}:null;
+const snap=s=>s&&s.tx?{cfg:cfgOf(s),tx:new Map(s.tx.map(t=>[t.id,JSON.stringify(t)])),pd:new Map((s.pdebts||[]).map(p=>[p.id,JSON.stringify(p)]))}:null;
 let base=null;
 function track(){
   if(!state||!state.tx)return;if(!base){base=snap(state);return}
   const now=Date.now(),ids=new Set();
   if(cfgOf(state)!==base.cfg)state.cfgAt=now;
   for(const t of state.tx){ids.add(t.id);const old=base.tx.get(t.id);if(old!==undefined&&old!==JSON.stringify(t))t.mt=now}
+  /* Vay nợ cá nhân gộp theo từng khoản: xóa thì ghi dấu state.deleted['pd:'+id] */
+  const pids=new Set();
+  for(const p of state.pdebts||[]){pids.add(p.id);const old=base.pd.get(p.id);if(old!==undefined&&old!==JSON.stringify(p))p.mt=now}
+  for(const id of base.pd.keys())if(!pids.has(id))(state.deleted=state.deleted||{})['pd:'+id]=now;
   for(const id of base.tx.keys())if(!ids.has(id))(state.deleted=state.deleted||{})[id]=now;
   base=snap(state);
 }
@@ -367,7 +411,23 @@ function mergeStates(a,b){
   const del=Object.assign({},b.deleted,a.deleted),map=new Map(),v=t=>t.mt||t.ts||0;
   for(const t of b.tx.concat(a.tx)){if(del[t.id])continue;const o=map.get(t.id);if(!o||v(t)>v(o))map.set(t.id,t)}
   const cfg=(a.cfgAt||0)>=(b.cfgAt||0)?a:b;
-  return Object.assign({},cfg,{tx:[...map.values()].sort((x,y)=>(x.ts||0)-(y.ts||0)),deleted:del});
+  const out=Object.assign({},cfg,{tx:[...map.values()].sort((x,y)=>(x.ts||0)-(y.ts||0)),deleted:del});
+  /* Vay nợ: gộp từng khoản của cả hai máy, không để cấu hình mới hơn của máy này đè mất khoản của máy kia */
+  const pm=new Map(),pv=p=>p.auto?-1:p.mt||0;
+  for(const p of (b.pdebts||[]).concat(a.pdebts||[])){if(del['pd:'+p.id])continue;const o=pm.get(p.id);if(!o||pv(p)>pv(o))pm.set(p.id,p)}
+  if(pm.size||out.pdebts)out.pdebts=[...pm.values()].sort((x,y)=>(x.ts||0)-(y.ts||0)||(x.date<y.date?-1:x.date>y.date?1:x.id<y.id?-1:1));
+  return restorePd(out);
+}
+/* Khôi phục khoản vay nợ bị mất nhưng giao dịch tiền vào/ra vẫn còn trong sổ */
+function restorePd(s){
+  if(!s||!s.tx)return s;
+  const has=new Set((s.pdebts||[]).map(p=>p.id)),del=s.deleted||{};
+  for(const t of s.tx){
+    if(t.type!=='pdebt'||t.kind!=='open'||!t.pid||has.has(t.pid)||del['pd:'+t.pid])continue;
+    const m=/^(?:Vay (.+)|Cho (.+) vay)$/.exec(t.note||'');has.add(t.pid);
+    s.pdebts=(s.pdebts||[]).concat([{id:t.pid,who:m?m[1]||m[2]:t.note||'(không rõ tên)',dir:t.flow==='in'?'borrow':'lend',amount:t.amount,date:t.date,due:'',note:'Khôi phục tự động, không còn ngày hẹn trả',acc:t.acc,ts:t.ts||0,auto:1}]);
+  }
+  return s;
 }
 
 /* ---------- Đồng bộ qua GitHub Gist bí mật, mã hóa AES-GCM trên máy ---------- */
@@ -419,11 +479,13 @@ async function syncNow(manual){
   syncing=true;sync.err='';if(ui.view==='settings'||ui.showSync)render();
   try{
     if(!sync.gistId)sync.gistId=await findGist();
-    const remote=sync.gistId?await readRemote():null,merged=mergeStates(state,remote);
+    const remote=sync.gistId?await readRemote():null;let merged=mergeStates(state,remote);
     if(!merged){if(manual)toast('Chưa có dữ liệu nào để đồng bộ')}
     else{
-      const mj=JSON.stringify(merged);
+      let mj=JSON.stringify(merged);const before=JSON.stringify(state);
       if(!remote||JSON.stringify(remote)!==mj)await writeRemote(merged);
+      /* Người dùng ghi thêm trong lúc đang tải lên: gộp lại và đồng bộ lần nữa, không đè mất */
+      if(JSON.stringify(state)!==before){if(!state)throw new Error('Đã xóa dữ liệu trên máy này');merged=mergeStates(state,merged);mj=JSON.stringify(merged);syncAgain=true}
       if(JSON.stringify(state)!==mj){state=merged;persist(true);if(ui.view==='setup'){ui.view='today';ui.draft=null;ui.showSync=false}render();toast('Đã cập nhật dữ liệu từ máy khác')}
       else if(manual)toast('Đã đồng bộ');
     }
@@ -482,6 +544,7 @@ function themeHtml(){const t=THEMES[theme.p];
 
 let state=load();
 if(state&&state.tx){const fixCat=o=>{if(o.cat==='Hóa đơn')o.cat='Điện nước'};state.tx.forEach(fixCat);(state.recurring||[]).forEach(fixCat)}
+restorePd(state);
 base=snap(state);
 let ui={view:state&&state.setup?'today':'setup',date:today(),type:'expense',cat:EXP_CATS[0],acc:null,toAcc:null,editing:null,recon:false,month:today().slice(0,7),draft:null,amtVal:'',noteVal:'',sugs:[],dueMap:{}};
 /* Giữ tab và vị trí cuộn khi tải lại trang (vuốt xuống để làm mới). Mở app mới hoàn toàn thì về Ghi sổ. */
@@ -513,6 +576,11 @@ const fmtUsd=n=>(+n).toLocaleString('en-US',{maximumFractionDigits:2})+' USD';
 const fmtDec=n=>n?String(n).replace('.',','):'';
 const parseDec=s=>Math.max(0,parseFloat(String(s||'').replace(/\s/g,'').replace(',','.'))||0);
 function recAmount(r){return isUsd(r)?Math.round(r.usd*rateFor(r)*(1+feeOf(r)/100)/100)*100:r.amount}
+/* Khoản cố định hằng tuần: r.freq='week', r.wd = thứ (0=CN…6=T7), r.from = tính từ ngày. Mỗi tuần là một lần trả, ref 'r:<id>@<ngày>' */
+const isWeek=r=>!!r&&r.freq==='week';
+const WK_PER_MONTH=52/12;
+const recMonthly=r=>isWeek(r)?Math.round(recAmount(r)*WK_PER_MONTH):recAmount(r);
+const WD_ORDER=[1,2,3,4,5,6,0];
 function usdTag(t,it){if(!it.usd)return;t.usd=it.usd;t.rate=Math.round(t.amount/it.usd);t.note=it.name+' ('+fmtUsd(it.usd)+')'}
 function usdNote(r){return `${fmtUsd(r.usd)} × ${fmtN(rateFor(r))}${feeOf(r)?' + phí '+fmtDec(feeOf(r))+'%':''}${usdRate()?'':' (tỷ giá cũ)'}`}
 function dueItems(mk){
@@ -520,7 +588,11 @@ function dueItems(mk){
   const at=d=>mk+'-'+String(Math.min(Math.max(d||1,1),dim)).padStart(2,'0');
   const paid=key=>state.tx.find(t=>t.ref===key&&t.date.startsWith(mk));
   const out=[];
-  for(const r of state.recurring)out.push({key:'r:'+r.id,name:r.name,amount:recAmount(r),date:at(r.day),acc:r.acc,type:r.type,cat:r.cat,usd:isUsd(r)?r.usd:0,usdNote:isUsd(r)?usdNote(r):''});
+  for(const r of state.recurring){
+    if(isWeek(r)){for(let d=1;d<=dim;d++){const date=at(d);if(parseD(date).getDay()!==+r.wd||(r.from&&date<r.from))continue;const key='r:'+r.id+'@'+date;
+      out.push({key,rid:r.id,week:true,name:r.name,amount:recAmount(r),date,acc:r.acc,type:r.type,cat:r.cat,usd:isUsd(r)?r.usd:0,usdNote:isUsd(r)?usdNote(r):'',doneAs:state.tx.find(t=>t.ref===key)||null})}
+      continue}
+    out.push({key:'r:'+r.id,name:r.name,amount:recAmount(r),date:at(r.day),acc:r.acc,type:r.type,cat:r.cat,usd:isUsd(r)?r.usd:0,usdNote:isUsd(r)?usdNote(r):''})}
   const cm=today().slice(0,7),ahead=(()=>{const [a,b]=cm.split('-').map(Number),[c,e]=mk.split('-').map(Number);return (c-a)*12+(e-b)})();
   for(const l of state.loans){const key='l:'+l.id;
     /* Tháng sau: chỉ hiện nếu còn đủ kỳ tới tháng đó */
@@ -574,6 +646,8 @@ function viewToday(){
   const txs=state.tx.filter(t=>t.date===D).sort((a,b)=>a.ts-b.ts);
   const exp=sum(txs.filter(isSpend));
   const due=dueItems(D.slice(0,7)).filter(it=>!it.done&&(it.date===D||(D===T&&it.date<D)));
+  /* Chi tuần cuối tháng trước chưa trả: vẫn nhắc thêm 7 ngày */
+  if(D===T)due.unshift(...dueItems(addMonths(D.slice(0,7),-1)).filter(it=>it.week&&!it.done&&it.date>=addDays(T,-7)));
   ui.dueMap={};due.forEach(it=>ui.dueMap[it.key]=it);
   if(!accById(ui.acc))ui.acc=state.accounts[0]&&state.accounts[0].id;
   if(!accById(ui.toAcc)||ui.toAcc===ui.acc){const o=state.accounts.find(a=>a.id!==ui.acc);ui.toAcc=o&&o.id}
@@ -586,14 +660,14 @@ function viewToday(){
   <div class="head"><button class="nav" data-act="day" data-d="-1" aria-label="Ngày trước">‹</button>
     <div class="mid"><b>${D===T?'Hôm nay':WD[parseD(D).getDay()]}, ${dmy(D)}</b><small>Đã chi ${fmt(exp)}</small></div>
     <button class="nav" data-act="day" data-d="1" ${D>=T?'disabled':''} aria-label="Ngày sau">›</button></div>
-  ${due.length?`<div class="card warn"><h3>⏰ Đến hạn</h3>${due.map(it=>`<div class="due"><div class="bd"><b>${esc(it.name)}</b><small>${it.date<D?`<span class="late">Trễ từ ${dm(it.date)}</span> · `:''}${esc(accName(it.acc))}${it.usd?`<br>💵 ${it.usdNote}`:''}</small></div><input class="money" inputmode="numeric" data-due="${it.key}" value="${fmtN(it.amount)}"><button data-act="payDue" data-key="${it.key}">${it.type==='income'?'Đã nhận':'Đã trả'}</button></div>`).join('')}</div>`:''}
+  ${due.length?`<div class="card warn"><h3>⏰ Đến hạn</h3>${due.map(it=>`<div class="due"><div class="bd"><b>${esc(it.name)}</b><small>${it.date<D?`<span class="late">Trễ từ ${dm(it.date)}</span> · `:''}${esc(accName(it.acc))}${it.usd?`<br>💵 ${it.usdNote}`:''}</small></div><input class="money" inputmode="none" data-due="${it.key}" value="${fmtN(it.amount)}"><button data-act="payDue" data-key="${it.key}">${it.type==='income'?'Đã nhận':'Đã trả'}</button></div>`).join('')}</div>`:''}
   ${quickHtml()}
   ${(()=>{const M={expense:['Chi','💸','Khoản chi','−','Thêm khoản chi'],income:['Thu','💰','Khoản thu','+','Thêm khoản thu'],transfer:['Chuyển','🔁','Chuyển tiền giữa tài khoản','','Ghi chuyển tiền']}[ui.type];
   return `<div class="seg mseg">${[['expense','💸 Chi'],['income','💰 Thu'],['transfer','🔁 Chuyển']].map(([v,l])=>`<button class="m-${v} ${ui.type===v?'on':''}" data-act="type" data-v="${v}">${l}</button>`).join('')}</div>
   <div class="card eform m-${ui.type}">
     <div class="ftitle">${M[1]} ${ui.editing?'Sửa '+M[2].toLowerCase():M[2]}</div>
     <div class="fsec"><div class="flabel">Số tiền</div>
-      <div class="amt"><span class="sign">${M[3]}</span><input id="amt" class="money" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="Số tiền"><span>đ</span></div></div>
+      <div class="amt"><span class="sign">${M[3]}</span><input id="amt" class="money" inputmode="none" placeholder="0" autocomplete="off" aria-label="Số tiền"><span>đ</span></div></div>
     ${ui.type!=='transfer'?`<div class="fsec"><div class="flabel">Danh mục</div>${chipsHtml()}</div>`:''}
     <div class="fsec"><div class="flabel">Tài khoản</div>
     ${ui.type==='transfer'?`<div class="grid2"><label>Từ<select id="accSel">${accOptions(ui.acc)}</select></label><label>Đến<select id="toSel">${accOptions(ui.toAcc,ui.acc)}</select></label></div>`
@@ -609,34 +683,52 @@ function viewToday(){
       const tot=k==='other'?0:sum(k==='expense'?l.filter(isSpend):l);
       return `<div class="card tgroup g-${k}"><div class="ch"><h3>${t} <small class="muted">(${l.length})</small></h3>${k!=='other'?`<b class="${c}">${s}${fmt(tot)}</b>`:''}</div><ul class="list">${l.map(txRow).join('')}</ul></div>`}).join('')})()}
   ${ui.recon?`<div class="card recon"><h3>Đối chiếu số dư</h3><p class="hint" style="margin:0 0 6px">Nhập số dư thật nếu khác với sổ. Để trống nếu đã khớp.</p>
-      ${state.accounts.map(a=>{const b=bal(a.id,D);return `<div class="rw"><div><b>${esc(a.name)}</b><small>Sổ: ${isDebt(a)?'nợ '+fmt(Math.max(0,-b)):fmt(b)}</small></div><input class="money recIn" inputmode="numeric" data-id="${a.id}" placeholder="${isDebt(a)?'Nợ thật':'Số dư thật'}"></div>`}).join('')}
+      ${state.accounts.map(a=>{const b=bal(a.id,D);return `<div class="rw"><div><b>${esc(a.name)}</b><small>Sổ: ${isDebt(a)?'nợ '+fmt(Math.max(0,-b)):fmt(b)}</small></div><input class="money recIn" inputmode="none" data-id="${a.id}" placeholder="${isDebt(a)?'Nợ thật':'Số dư thật'}"></div>`}).join('')}
       <div class="btnrow"><button class="outline" data-act="recon">Đóng</button><button class="primary" data-act="applyRecon">Cập nhật số dư</button></div></div>`
     :`<button class="link" data-act="recon">Đối chiếu số dư với ngân hàng/ví</button>`}`;
 }
 
 /* ---------- Hằng tháng ---------- */
-function fixRow(i){
+function fixRow(i,wkDay){
   const T=today(),r=i.key.startsWith('r:');
   const ic=i.type==='transfer'?'💳':(ICON[i.cat]||'📦');
   const st=i.date.slice(0,7)>T.slice(0,7)?`<span class="plan">Dự kiến</span>`:i.done?`<button class="okb" data-act="undoFix" data-key="${i.key}" title="Bỏ đánh dấu">✓ ${dm(i.done.date)}</button>`
     :`<button class="pay" data-act="payFix" data-key="${i.key}">${i.type==='income'?'Nhận':'Trả'}</button>`;
-  return `<div class="fx ${i.done?'done':''}"><div class="ic">${ic}</div><div class="bd" ${r?`data-act="editFix" data-id="${i.key.slice(2)}"`:''}><b>${esc(i.name)}</b><small>Ngày ${+i.date.slice(8)} · ${esc(accName(i.acc))}${!i.done&&i.date<T?' · <span class="late">trễ hạn</span>':''}${i.usd&&!i.done?`<br>💵 ${i.usdNote}`:i.usd&&i.done&&i.done.usd?`<br>💵 ${fmtUsd(i.done.usd)} · ${fmtN(i.done.rate)}đ/USD`:''}</small></div><div class="am ${i.type==='income'?'in':''}">${fmt(i.done?i.done.amount:i.amount)}</div>${st}</div>`;
+  return `<div class="fx ${i.done?'done':''}"><div class="ic">${ic}</div><div class="bd" ${r?`data-act="editFix" data-id="${i.rid||i.key.slice(2)}"`:''}><b>${esc(i.name)}</b><small>${wkDay===true?['CN','T2','T3','T4','T5','T6','T7'][parseD(i.date).getDay()]+' '+dm(i.date):'Ngày '+(+i.date.slice(8))} · ${esc(accName(i.acc))}${!i.done&&i.date<T?' · <span class="late">trễ hạn</span>':''}${i.usd&&!i.done?`<br>💵 ${i.usdNote}`:i.usd&&i.done&&i.done.usd?`<br>💵 ${fmtUsd(i.done.usd)} · ${fmtN(i.done.rate)}đ/USD`:''}</small></div><div class="am ${i.type==='income'?'in':''}">${fmt(i.done?i.done.amount:i.amount)}</div>${st}</div>`;
+}
+/* Chi tuần: mỗi khoản một khối, mỗi tuần trong tháng một nút để đánh dấu đã trả */
+function weekRows(items,mk){
+  const T=today(),fut=mk>T.slice(0,7);
+  return state.recurring.filter(r=>isWeek(r)&&r.type==='expense').map(r=>{const its=items.filter(i=>i.rid===r.id),paidN=its.filter(i=>i.done).length;
+    return `<div class="wkrow"><div class="fx"><div class="ic">${ICON[r.cat]||'📦'}</div><div class="bd" data-act="editFix" data-id="${r.id}"><b>${esc(r.name)}</b><small>${WD[+r.wd]} hằng tuần · ${esc(accName(r.acc))}${isUsd(r)?`<br>💵 ${usdNote(r)}`:''}</small></div><div class="am">${fmt(recAmount(r))}<small>/tuần</small></div></div>
+      <div class="wks">${its.map(i=>fut?`<span class="wkb plan">${dm(i.date)}</span>`:`<button class="wkb ${i.done?'ok':i.date<T?'late':i.date===T?'now':''}" data-act="${i.done?'undoFix':'payFix'}" data-key="${i.key}" aria-label="${esc(r.name)} ${dm(i.date)}: ${i.done?'đã trả, chạm để bỏ':'chưa trả, chạm để trả'}">${i.done?'✓ ':''}${dm(i.date)}</button>`).join('')||'<small class="muted">Không có kỳ nào trong tháng này</small>'}</div>
+      ${its.length&&!fut?`<small class="muted">Đã trả ${paidN}/${its.length} tuần · ${fmt(its.filter(i=>i.done).reduce((s,i)=>s+i.done.amount,0))} / ${fmt(its.reduce((s,i)=>s+(i.done?i.done.amount:i.amount),0))}</small>`:''}</div>`}).join('');
+}
+/* Các khoản chi cố định của tuần này và tuần sau (gồm cả phần lấn sang tháng kế bên) */
+function nearWeeks(items,mk){
+  const T=today(),mon=addDays(T,-((parseD(T).getDay()+6)%7)),end=addDays(mon,13),pm=mon.slice(0,7),nm=end.slice(0,7);
+  let all=items.filter(i=>i.type!=='income');
+  /* Tháng trước chỉ lấy khoản tuần: khoản tháng dùng chung mã nên trả bây giờ sẽ tính cho tháng này */
+  if(pm<mk)all=dueItems(pm).filter(i=>i.week&&i.type!=='income').concat(all);
+  if(nm>mk)all=all.concat(dueItems(nm).filter(i=>i.type!=='income'&&!(i.type==='transfer'&&all.some(x=>x.key===i.key&&!x.done))));
+  const pick=(a,b)=>all.filter(i=>i.date>=a&&i.date<=b);
+  return [['📌 Tuần này',mon,addDays(mon,6)],['⏭️ Tuần sau',addDays(mon,7),end]].map(([t,a,b])=>({t,a,b,list:pick(a,b)}));
 }
 function readFix(){const cur=($('#fxCur')||{}).value||'VND',a=$('#fxAmt').value,fe=$('#fxFee');
   return {name:$('#fxName').value.trim(),cur,amount:cur==='USD'?0:parseAmt(a),usd:cur==='USD'?parseDec(a):0,fee:fe?parseDec(fe.value):feeOf(ui.fix||{}),
-    day:Math.min(31,Math.max(1,parseInt($('#fxDay').value)||1)),acc:$('#fxAcc').value,cat:$('#fxCat').value}}
-function fixForm(type){
-  const f=ui.fix;
-  if(!f||f.type!==type)return `<button class="ghost" data-act="addFix" data-type="${type}">＋ Thêm khoản ${type==='income'?'thu':'chi'} hằng tháng</button>`;
+    day:$('#fxDay')?Math.min(31,Math.max(1,parseInt($('#fxDay').value)||1)):(ui.fix||{}).day||1,wd:$('#fxWd')?+$('#fxWd').value:0,acc:$('#fxAcc').value,cat:$('#fxCat').value}}
+function fixForm(type,freq){
+  const f=ui.fix,wk=freq==='week';
+  if(!f||f.type!==type||isWeek(f)!==wk)return `<button class="ghost" data-act="addFix" data-type="${type}" data-freq="${wk?'week':''}">＋ Thêm khoản ${type==='income'?'thu':'chi'} hằng ${wk?'tuần':'tháng'}</button>`;
   const cats=[...new Set(type==='income'?INC_CATS.concat(EXTRA_INC):EXP_CATS.concat(EXTRA_EXP))];
-  return `<div class="fxform"><b>${f.id?'Sửa khoản':'Khoản mới'}</b>
-    <div class="grid2" style="margin-top:6px"><input id="fxName" placeholder="${type==='income'?'VD: Tiền lãi':'VD: Tiền điện'}" value="${esc(f.name)}">${f.cur==='USD'
+  return `<div class="fxform"><b>${f.id?'Sửa khoản':'Khoản mới'}${wk?' hằng tuần':''}</b>
+    <div class="grid2" style="margin-top:6px"><input id="fxName" placeholder="${wk?'VD: Tiền chợ':type==='income'?'VD: Tiền lãi':'VD: Tiền điện'}" value="${esc(f.name)}">${f.cur==='USD'
       ?`<input id="fxAmt" inputmode="decimal" placeholder="Số USD, VD: 20" value="${fmtDec(f.usd)}">`
-      :`<input id="fxAmt" class="money" inputmode="numeric" placeholder="Số tiền" value="${f.amount?fmtN(f.amount):''}">`}</div>
+      :`<input id="fxAmt" class="money" inputmode="none" placeholder="${wk?'Số tiền mỗi tuần':'Số tiền'}" value="${f.amount?fmtN(f.amount):''}">`}</div>
     <div class="grid2"><label>Loại tiền<select id="fxCur"><option value="VND" ${f.cur!=='USD'?'selected':''}>VNĐ</option><option value="USD" ${f.cur==='USD'?'selected':''}>USD</option></select></label>
       ${f.cur==='USD'?`<label>Phí ngoại tệ của thẻ (%)<input id="fxFee" inputmode="decimal" value="${fmtDec(feeOf(f))}" placeholder="VD: 2,5"></label>`:'<span></span>'}</div>
     ${f.cur==='USD'?`<p class="hint" style="margin:2px 0 0">Đến hạn, app tự đổi ra VNĐ theo tỷ giá mới nhất cộng phí. Hiện tại: <b>${fmt(recAmount({cur:'USD',usd:f.usd||1,fee:f.fee,lastRate:f.lastRate}))}</b>${f.usd?'':' cho 1 USD'}.</p>`:''}
-    <div class="grid2"><label>Ngày trong tháng<input id="fxDay" inputmode="numeric" value="${f.day||''}"></label><label>Danh mục<select id="fxCat">${cats.map(c=>`<option ${c===f.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
+    <div class="grid2">${wk?`<label>Trả vào thứ<select id="fxWd">${WD_ORDER.map(d=>`<option value="${d}" ${d===+f.wd?'selected':''}>${WD[d]}</option>`).join('')}</select></label>`:`<label>Ngày trong tháng<input id="fxDay" inputmode="numeric" value="${f.day||''}"></label>`}<label>Danh mục<select id="fxCat">${cats.map(c=>`<option ${c===f.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
     <label>${type==='income'?'Nhận vào':'Trả từ'}<select id="fxAcc">${accOptions(f.acc)}</select></label>
     <div class="btnrow">${f.id?`<button class="outline late" data-act="delFix">Xóa</button>`:''}<button class="outline" data-act="cancelFix">Hủy</button><button class="primary" data-act="saveFix">Lưu</button></div></div>`;
 }
@@ -656,7 +748,9 @@ function viewMonth(){
   const by={};mt.filter(isSpend).forEach(t=>by[t.cat]=(by[t.cat]||0)+t.amount);
   const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]:1;
   const items=dueItems(mk);ui.fixMap={};items.forEach(i=>ui.fixMap[i.key]=i);
-  const outs=items.filter(i=>i.type!=='income'),ins=items.filter(i=>i.type==='income');
+  const outs=items.filter(i=>i.type!=='income'),mOuts=outs.filter(i=>!i.week),wOuts=outs.filter(i=>i.week),ins=items.filter(i=>i.type==='income');
+  const near=mk===T.slice(0,7)?nearWeeks(items,mk):[];near.forEach(g=>g.list.forEach(i=>{if(i.week)ui.fixMap[i.key]=i}));
+  const nearSet=new Set(near.flatMap(g=>g.list)),mRest=mOuts.filter(i=>!nearSet.has(i));
   const left=a=>a.filter(i=>!i.done).reduce((s,i)=>s+i.amount,0);
   const fut=mk>T.slice(0,7),maxMk=addMonths(T.slice(0,7),12);
   /* Tháng sau: Thu/Chi là số dự kiến từ các khoản cố định (chưa gồm chi sinh hoạt và trả thẻ) */
@@ -666,10 +760,15 @@ function viewMonth(){
     <p class="hint" style="text-align:center">Chỉ tính các khoản thu chi cố định và trả góp, chưa gồm chi sinh hoạt hằng ngày và thanh toán thẻ. Xem đầy đủ hơn ở tab Dự báo.</p></div>`
   :`<div class="card"><div class="stats3"><div><small>Thu</small><b class="in">${fmt(inc)}</b></div><div><small>Chi</small><b class="out">${fmt(exp)}</b></div><div><small>Còn lại</small><b>${fmt(inc-exp)}</b></div></div>${chartHtml()}</div>`}
   <div class="card"><div class="ch"><h3>Chi cố định</h3><small class="muted">${outs.length?(left(outs)?'Còn phải trả '+fmt(left(outs)):'Đã trả hết ✓'):''}</small></div>
-    ${outs.map(fixRow).join('')||'<div class="empty">Chưa có khoản nào</div>'}${fixForm('expense')}
+    ${near.map(g=>`<div class="fxsub"><b>${g.t} <small>${dm(g.a)} – ${dm(g.b)}</small></b><small>${left(g.list)?'Còn '+fmt(left(g.list)):g.list.length?'Đã trả hết ✓':''}</small></div>
+    ${g.list.map(i=>fixRow(i,true)).join('')||'<div class="empty">Không có khoản nào đến hạn</div>'}`).join('')}
+    <div class="fxsub"><b>📅 Chi tháng${near.length?' <small>(các ngày khác)</small>':''}</b><small>${left(mRest)?'Còn '+fmt(left(mRest)):''}</small></div>
+    ${mRest.map(i=>fixRow(i)).join('')||`<div class="empty">${mOuts.length?'Không còn khoản nào khác':'Chưa có khoản nào'}</div>`}${fixForm('expense')}
+    <div class="fxsub"><b>🗓️ Chi tuần</b><small>${left(wOuts)?'Còn '+fmt(left(wOuts)):wOuts.length?'Đã trả hết ✓':''}</small></div>
+    ${weekRows(wOuts,mk)||'<div class="empty">Các khoản đều đặn mỗi tuần: tiền chợ, đổ xăng, học thêm…</div>'}${fixForm('expense','week')}
     ${state.loans.length||state.accounts.some(a=>isDebt(a))?'<p class="hint">Trả góp và thẻ tín dụng sửa ở tab Tài khoản. Chạm tên khoản khác để sửa.</p>':''}</div>
   <div class="card"><div class="ch"><h3>Thu hằng tháng</h3><small class="muted">${ins.length?(left(ins)?'Còn chờ nhận '+fmt(left(ins)):'Đã nhận hết ✓'):''}</small></div>
-    ${ins.map(fixRow).join('')||'<div class="empty">Chưa có khoản nào</div>'}${fixForm('income')}</div>
+    ${ins.map(i=>fixRow(i)).join('')||'<div class="empty">Chưa có khoản nào</div>'}${fixForm('income')}</div>
   ${fut?'':`<div class="card"><h3>Chi vào đâu</h3>${rows.length?rows.map(([c,v])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${v/max*100}%"></i></div></div>`).join(''):`<div class="empty">Chưa có khoản chi.</div>`}</div>
   ${interestCard(mk)}`}`;
 }
@@ -715,7 +814,7 @@ function viewAccounts(){
       if(it&&!it.done)dueSum+=it.amount;
       return {ic:accIcon(a),name:a.name,lim:a.limit||0,v,acc:a,
       sub:[ACC_TYPES[a.type],a.limit?`còn hạn mức <b class="${a.limit-v<a.limit*0.2?'late':''}">${fmtK(a.limit-v)}</b>/${fmtK(a.limit)}`:'',a.rate?`lãi ${String(a.rate).replace('.',',')}%/tháng`:''].filter(Boolean).join(' · '),
-      extra:`<div class="dbox"><label class="stline"><span>🧾 Sao kê tháng ${+mk.slice(5)} phải thanh toán</span><input class="money" inputmode="numeric" data-st="${a.id}" value="${(a.stmt||{})[mk]?fmtN(a.stmt[mk]):''}" placeholder="Nhập số tiền"></label>        ${!a.dueDay?'<div class="dline muted">Đặt ngày đến hạn trả (nút ✏️) để app nhắc đúng hạn.</div>':''}
+      extra:`<div class="dbox"><label class="stline"><span>🧾 Sao kê tháng ${+mk.slice(5)} phải thanh toán</span><input class="money" inputmode="none" data-st="${a.id}" value="${(a.stmt||{})[mk]?fmtN(a.stmt[mk]):''}" placeholder="Nhập số tiền"></label>        ${!a.dueDay?'<div class="dline muted">Đặt ngày đến hạn trả (nút ✏️) để app nhắc đúng hạn.</div>':''}
         ${it?dueLine(it)+(it.done&&v&&a.dueDay?`<div class="dline">📅 Kỳ sau phải trả <b>${fmt(v)}</b> · hạn ${String(a.dueDay).padStart(2,'0')}/${addMonths(mk,1).slice(5)}</div>`:''):v?`<div class="dline">${a.dueDay?'':'Chưa đặt ngày đến hạn trả · '}Dư nợ ${fmt(v)}</div>`:'<div class="dline ok">✓ Không còn dư nợ</div>'}
         <div class="dline">💸 Lãi/phí tháng này: <b class="${mi?'out':''}">${fmt(mi)}</b>${ai>mi?` · tổng đã trả ${fmtK(ai)}`:''}</div>
         ${a.rate&&v&&!(it&&it.done)?`<div class="dline muted">Nếu không trả hết, lãi tháng sau ≈ <b class="late">${fmt(Math.round(v*a.rate/100))}</b></div>`:''}
@@ -751,7 +850,7 @@ function pdebtHtml(){
   const ao=(sel,none)=>(none?`<option value="">${none}</option>`:'')+state.accounts.filter(a=>!isDebt(a)).map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('');
   const newForm=f.mode==='new'?`<div class="pdform m-${f.dir==='lend'?'income':'expense'}">
     <div class="seg"><button class="${f.dir!=='lend'?'on':''}" data-act="pdDir" data-v="borrow">Mình vay</button><button class="${f.dir==='lend'?'on':''}" data-act="pdDir" data-v="lend">Cho người khác vay</button></div>
-    <div class="grid2"><label class="fl">${f.dir==='lend'?'Người vay':'Vay của ai'}<input data-pd="who" value="${esc(f.who||'')}" placeholder="VD: Anh Nam"></label><label class="fl">Số tiền<input class="money" inputmode="numeric" data-pd="amount" value="${esc(f.amount||'')}" placeholder="0"></label></div>
+    <div class="grid2"><label class="fl">${f.dir==='lend'?'Người vay':'Vay của ai'}<input data-pd="who" value="${esc(f.who||'')}" placeholder="VD: Anh Nam"></label><label class="fl">Số tiền<input class="money" inputmode="none" data-pd="amount" value="${esc(f.amount||'')}" placeholder="0"></label></div>
     <div class="grid2"><label class="fl">Ngày ${f.dir==='lend'?'cho vay':'vay'}<input type="date" data-pd="date" value="${f.date||T}"></label><label class="fl">Hẹn trả (không bắt buộc)<input type="date" data-pd="due" value="${f.due||''}"></label></div>
     <label class="fl">${f.dir==='lend'?'Tiền lấy từ':'Tiền nhận vào'}<select data-pd="acc">${ao(f.acc===undefined?(state.accounts.find(a=>!isDebt(a))||{}).id:f.acc,'Không qua tài khoản (khoản nợ cũ)')}</select></label>
     <label class="fl">Ghi chú<input data-pd="note" value="${esc(f.note||'')}" placeholder="Không bắt buộc"></label>
@@ -761,7 +860,7 @@ function pdebtHtml(){
     return `<div class="pdrow ${left?'':'done'}"><div class="ch"><span class="pdt"><b>${esc(p.who)}</b><small>${lend?'Cho vay':'Vay'} ${dmy(p.date)}${p.due?` · <span class="${late?'late':''}">${late?'quá hạn':'hẹn trả'} ${dmy(p.due)}</span>`:' · <span class="notot">không hẹn ngày trả · không tính vào tổng tài khoản</span>'}${p.note?' · '+esc(p.note):''}</small></span><b class="${lend?'in':'out'}">${fmt(left)}</b></div>
       <div class="bar"><i style="width:${p.amount?paid/p.amount*100:0}%;background:var(--${lend?'green':'red'})"></i></div>
       <small class="muted">${lend?'Đã thu về':'Đã trả'} ${fmt(paid)} / ${fmt(p.amount)}</small>
-      ${f.mode==='pay'&&f.id===p.id?`<div class="pdform"><div class="grid2"><label class="fl">${lend?'Số tiền thu về':'Số tiền trả'}<input id="pdAmt" class="money" inputmode="numeric" value="${fmtN(left)}"></label><label class="fl">${lend?'Nhận vào':'Trả từ'}<select id="pdAcc">${ao(p.acc||(state.accounts.find(a=>!isDebt(a))||{}).id,'Không qua tài khoản')}</select></label></div>
+      ${f.mode==='pay'&&f.id===p.id?`<div class="pdform"><div class="grid2"><label class="fl">${lend?'Số tiền thu về':'Số tiền trả'}<input id="pdAmt" class="money" inputmode="none" value="${fmtN(left)}"></label><label class="fl">${lend?'Nhận vào':'Trả từ'}<select id="pdAcc">${ao(p.acc||(state.accounts.find(a=>!isDebt(a))||{}).id,'Không qua tài khoản')}</select></label></div>
         <div class="btnrow"><button class="outline" data-act="pdCancel" style="flex:0 0 80px">Hủy</button><button class="primary" data-act="pdPaySave">Lưu</button></div></div>`
       :`<div class="drow">${left?`<button class="mini" data-act="pdPay" data-id="${p.id}">${lend?'＋ Thu về':'＋ Trả bớt'}</button>`:''}<button class="mini" style="color:var(--red)" data-act="pdDel" data-id="${p.id}">✕ Xóa</button></div>`}</div>`};
   const open=pds.filter(p=>pdLeft(p)>0),done=pds.filter(p=>!pdLeft(p)),bor=open.filter(p=>p.dir!=='lend'),lend=open.filter(p=>p.dir==='lend');
@@ -797,7 +896,7 @@ function forecast(days){
   let liq=cash-card;const start=liq,pts=[{d:T,v:liq}],tot={inc:0,fix:0,loan:0,vExp:0,vInc:0};let min={v:liq,d:T};
   for(let i=1;i<=days;i++){const d=addDays(T,i);liq+=vInc-vExp;tot.vInc+=vInc;tot.vExp+=vExp;(sched[d]||[]).forEach(s=>{liq+=s.v;tot[s.kind]+=Math.abs(s.v)});pts.push({d,v:liq});if(liq<min.v)min={v:liq,d}}
   const loanDebt=state.loans.reduce((s,l)=>s+left[l.id]*l.amount,0);
-  const monthlyNeed=state.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+r.amount,0)+state.loans.filter(l=>left[l.id]>0).reduce((s,l)=>s+l.amount,0)+vExp*30;
+  const monthlyNeed=state.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+recMonthly(r),0)+state.loans.filter(l=>left[l.id]>0).reduce((s,l)=>s+l.amount,0)+vExp*30;
   const byc={};past.forEach(t=>byc[t.cat]=(byc[t.cat]||0)+t.amount);const top=Object.entries(byc).sort((a,b)=>b[1]-a[1])[0];
   return {days,end,start,card,liq,min,pts,tot,vExp,vInc,nd,loanDebt,monthlyNeed,income:tot.inc+tot.vInc,spend:tot.fix+tot.loan+tot.vExp,top:top&&{cat:top[0],perDay:top[1]/nd}};
 }
@@ -843,15 +942,15 @@ function adviceHtml(f){
   const owe=cards.reduce((s,x)=>s+x.v,0)+loans.reduce((s,x)=>s+x.left*x.l.amount,0)+pdB.reduce((s,p)=>s+pdLeft(p),0);
   const lendDue=pdL.filter(p=>p.due).reduce((s,p)=>s+pdLeft(p),0),net=cash+lendDue-owe;
   /* Dòng tiền một tháng: thu cố định + thu ngoài trung bình − chi cố định − trả góp − chi sinh hoạt trung bình */
-  const recInc=state.recurring.filter(r=>r.type==='income').reduce((s,r)=>s+recAmount(r),0),vIncM=(f.vInc||0)*30;
-  const recExp=state.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+recAmount(r),0),loanM=loans.reduce((s,x)=>s+x.l.amount,0),vExpM=f.vExp*30;
+  const recInc=state.recurring.filter(r=>r.type==='income').reduce((s,r)=>s+recMonthly(r),0),vIncM=(f.vInc||0)*30;
+  const recExp=state.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+recMonthly(r),0),loanM=loans.reduce((s,x)=>s+x.l.amount,0),vExpM=f.vExp*30;
   const surplus=recInc+vIncM-recExp-loanM-vExpM,months=s=>net>=0?0:s>0?Math.ceil(-net/s):Infinity;
   const mNow=months(surplus),mCut=months(surplus+vExpM*0.2),mInc=months(surplus+1e6);
   const cardInt=cards.reduce((s,x)=>s+x.v*x.rate/100,0);
   const byc={};state.tx.filter(t=>!t.ref&&isSpend(t)&&t.date>=from&&t.date<T).forEach(t=>byc[t.cat]=(byc[t.cat]||0)+t.amount);
   const nd=Math.max(1,Math.min(30,daysBetween(state.startDate>from?state.startDate:from,T))),topC=Object.entries(byc).map(([c,v])=>[c,v/nd*30]).sort((a,b)=>b[1]-a[1]).slice(0,3);
-  const subs=state.recurring.filter(r=>r.type==='expense'&&r.cat==='Đăng ký số'),subsM=subs.reduce((s,r)=>s+recAmount(r),0);
-  const bigFix=state.recurring.filter(r=>r.type==='expense').map(r=>[r.name,recAmount(r)]).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const subs=state.recurring.filter(r=>r.type==='expense'&&r.cat==='Đăng ký số'),subsM=subs.reduce((s,r)=>s+recMonthly(r),0);
+  const bigFix=state.recurring.filter(r=>r.type==='expense').map(r=>[r.name,recMonthly(r)]).sort((a,b)=>b[1]-a[1]).slice(0,3);
   const cardSpend=sum(state.tx.filter(t=>isSpend(t)&&t.date>=from&&isDebt(accById(t.acc))));
   const jobM=sum(state.tx.filter(t=>t.type==='income'&&t.cat==='Job ngoài'&&t.date>=addDays(T,-90)))/3;
   const mTxt=m=>m===Infinity?'chưa thoát được':m===0?'đã dương':m+' tháng';
@@ -934,7 +1033,7 @@ function carsOf(){return state.cars||CAR_DEFAULTS.map(n=>({id:carSlug(n),name:n}
 function priceCell(e,kind,id,label,url,extra){
   const ch=e.p&&e.prev?Math.round((e.p-e.prev)/e.prev*100):null;
   return `<div class="fcell"><div class="fst"><span>${label}</span><a href="${url}" target="_blank" rel="noopener" aria-label="Tra giá ${label}">↗</a></div>
-    <input class="money" inputmode="numeric" data-car="${id}" data-kind="${kind}" value="${e.p?fmtN(e.p):''}" placeholder="Giá (đồng)">${extra||''}
+    <input class="money" inputmode="none" data-car="${id}" data-kind="${kind}" value="${e.p?fmtN(e.p):''}" placeholder="Giá (đồng)">${extra||''}
     <small class="muted">${e.p?'≈ '+fmtBig(e.p)+' · ':''}${e.d?dm(e.d):'&nbsp;'}${ch?` <span class="${ch>0?'out':'in'}">${ch>0?'▲':'▼'}${Math.abs(ch)}%</span>`:''}</small></div>`;
 }
 /* Bonbanh chặn đọc tin tự động, nên app ghép đúng địa chỉ bộ lọc để mở trang tin cho từng hãng */
@@ -987,6 +1086,34 @@ function xemayHtml(){
     <div class="xmgrid">${items.map((it)=>card(it,src.items.indexOf(it))).join('')||'<div class="empty">Không có mẫu nào.</div>'}</div>
     <p class="hint">Giá bán lẻ đề xuất của hãng (chưa gồm phí trước bạ, biển số), giá đổi lần gần nhất ${xm.updated?dmy(xm.updated):''}; tự kiểm tra lại mỗi sáng thứ Hai. Nguồn: <a href="${esc((xm[br]||{}).url||'#')}" target="_blank" rel="noopener" style="color:var(--accent)">${br==='honda'?'honda.com.vn':'yamaha-motor.com.vn'} ↗</a>${br==='yamaha'?'. Yamaha chỉ công bố giá khởi điểm từng mẫu.':''}</p></div>`;
 }
+/* ---------- Giá điện thoại & máy tính bảng flagship, cận cao cấp (file dienthoai.json, cập nhật mỗi tuần) ---------- */
+let dt=null,dtLoading=false;
+function loadDt(){if(dt||dtLoading)return;dtLoading=true;
+  fetch('dienthoai.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{dt=j||{err:1}}).catch(()=>{dt={err:1}}).finally(()=>{dtLoading=false;if(ui.view==='market')render()})}
+const DT_SEG={flagship:'👑 Flagship',near:'⭐ Cận cao cấp'};
+function dtHtml(){
+  const H='<h3>📱 Giá điện thoại & máy tính bảng</h3>';
+  if(!dt){loadDt();return `<div class="card">${H}<div class="empty">Đang tải…</div></div>`}
+  if(dt.err)return `<div class="card">${H}<div class="empty">Chưa tải được bảng giá.</div></div>`;
+  const kind=ui.dtKind||'phone',seg=ui.dtSeg||'flagship',all=(dt[kind]||{items:[]}).items,inSeg=all.filter(i=>i.seg===seg);
+  const brands=[...new Set(inSeg.map(i=>i.brand))],br=brands.includes(ui.dtBrand)?ui.dtBrand:'',bn=b=>b==='Oppo'?'OPPO':b;
+  const items=inSeg.filter(i=>!br||i.brand===br).slice().sort((a,b)=>ui.dtSort==='desc'?b.price-a.price:ui.dtSort==='asc'?a.price-b.price:0);
+  const card=it=>{const k=kind+it.name,open=ui.dtOpen===k,vs=it.variants||[],one=vs.length===1?[vs[0].name,vs[0].colors].filter(Boolean).join(' · '):'';
+    return `<div class="xmc ${open?'open':''}">
+      <a class="xmimg" href="${esc(it.link)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(it.img)}" alt="${esc(it.name)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></a>
+      <b class="xmn">${esc(it.name)}</b><small class="muted">${esc(one||bn(it.brand))}</small>
+      <div class="xmp">${vs.length>1?'<small>từ</small> ':''}${fmt(it.price)}</div>
+      ${vs.length>1?`<button class="xmv" data-act="dtOpen" data-k="${esc(k)}">${open?'Thu gọn ▴':vs.length+' phiên bản ▾'}</button>`:''}
+      ${open?`<div class="xmvars">${vs.map(v=>`<div class="xmvar"><span><b>${esc(v.name||'Bản tiêu chuẩn')}</b><small>${esc(v.colors)}</small></span><b>${fmt(v.price)}</b></div>`).join('')}</div>`:''}</div>`};
+  const n=(k,s)=>(dt[k]||{items:[]}).items.filter(i=>!s||i.seg===s).length;
+  return `<div class="card xmcard">${H}
+    <div class="seg" style="grid-template-columns:1fr 1fr;margin:6px 0 8px">${[['phone','📱 Điện thoại'],['tablet','📲 Máy tính bảng']].map(([k,l])=>`<button class="${kind===k?'on':''}" data-act="dtKind" data-v="${k}">${l} (${n(k)})</button>`).join('')}</div>
+    <div class="seg" style="grid-template-columns:1fr 1fr;margin:0 0 8px">${Object.entries(DT_SEG).map(([k,l])=>`<button class="${seg===k?'on':''}" data-act="dtSeg" data-v="${k}">${l} (${n(kind,k)})</button>`).join('')}</div>
+    <div class="bbbrands"><button class="chip ${!br?'on':''}" data-act="dtBrand" data-v="">Tất cả</button>${brands.map(b=>`<button class="chip ${br===b?'on':''}" data-act="dtBrand" data-v="${esc(b)}">${esc(bn(b))}</button>`).join('')}
+      <button class="chip" data-act="dtSort">↕ ${ui.dtSort==='desc'?'Giá cao → thấp':ui.dtSort==='asc'?'Giá thấp → cao':'Theo hãng'}</button></div>
+    <div class="xmgrid">${items.map(card).join('')||'<div class="empty">Không có mẫu nào.</div>'}</div>
+    <p class="hint">Giá bán máy mới tại cửa hàng, có thể thay đổi theo màu và khuyến mãi; giá đổi lần gần nhất ${dt.updated?dmy(dt.updated):''}, tự kiểm tra lại mỗi sáng thứ Hai. Nguồn: <a href="https://fptshop.com.vn" target="_blank" rel="noopener" style="color:var(--accent)">FPT Shop ↗</a>, riêng vivo từ <a href="https://www.thegioididong.com/dtdd-vivo" target="_blank" rel="noopener" style="color:var(--accent)">Thế Giới Di Động ↗</a>. Phân khúc do app xếp theo dòng máy và giá.</p></div>`;
+}
 function saveCars(fn){const cars=JSON.parse(JSON.stringify(carsOf()));fn(cars);state.cars=cars;persist();render()}
 /* Dữ liệu cũ (một giá chung) được coi là giá Bách Hóa Xanh */
 function foodOf(k){const f=(state.food||{})[k]||{};if(f.p&&!f.bhx)return {bhx:{p:f.p,prev:f.prev,d:f.d}};return f}
@@ -1020,7 +1147,7 @@ function viewMarket(){
     +(mkt.xau?row('🌍','Vàng thế giới',fmtN(mkt.xau)+' USD/ounce',vnd?fmtTr(mkt.xau*vnd*1.20565):'—','<small class="muted">quy đổi / lượng</small>'):''):'';
   const fx=vnd?FX.map(([c,n,fl,m])=>row(fl,c+(m>1?' ('+m+')':''),n,fmtN(c==='USD'?vnd:vnd/mkt.fx[c]*m)+'đ')).join(''):'';
   const coins=mkt.coins?COINS.filter(([id])=>mkt.coins[id]).map(([id,n,s])=>{const v=mkt.coins[id];return row(`<span class="sym">${s}</span>`,n,fmtBig(v.vnd),'$'+v.usd.toLocaleString('en-US',{maximumFractionDigits:v.usd<10?4:0}),chg(v.usd_24h_change))}).join(''):'';
-  const fuel=FUELS.map(([k,l])=>`<div class="mrow"><div class="mic">⛽</div><div class="bd"><b>${l}</b><small class="muted">đồng / lít</small></div><input class="money fuelIn" inputmode="numeric" data-fuel="${k}" value="${fu[k]?fmtN(fu[k]):''}" placeholder="Nhập giá"></div>`).join('');
+  const fuel=FUELS.map(([k,l])=>`<div class="mrow"><div class="mic">⛽</div><div class="bd"><b>${l}</b><small class="muted">đồng / lít</small></div><input class="money fuelIn" inputmode="none" data-fuel="${k}" value="${fu[k]?fmtN(fu[k]):''}" placeholder="Nhập giá"></div>`).join('');
   return `<div class="ch" style="align-items:center"><h1>Thị trường</h1><button class="gear" data-act="mktReload">${mktLoading?'Đang tải…':'↻ Làm mới'}</button></div>
   <p class="muted" style="margin:0">${t?'Cập nhật lúc '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+' ngày '+dmy(ymd(t)):'Cần kết nối Internet để tải giá'}</p>
   ${card('🥇 Giá vàng',gold,err.gold)}
@@ -1028,7 +1155,8 @@ function viewMarket(){
   ${card('₿ Tiền số',coins,err.coins,'▲▼ thay đổi trong 24 giờ.')}
   ${carsHtml()}
   ${xemayHtml()}
-  <p class="hint">Nguồn: vang.today, gold-api.com, open.er-api.com, CoinGecko. Chỉ để tham khảo.</p>`;
+  ${dtHtml()}
+  <p class="hint">Nguồn: vang.today, gold-api.com, open.er-api.com, CoinGecko, FPT Shop, Thế Giới Di Động. Chỉ để tham khảo.</p>`;
 }
 
 /* ---------- Thiết lập ---------- */
@@ -1045,7 +1173,7 @@ function draftFromState(){const d=JSON.parse(JSON.stringify({startDate:state.sta
 function viewSetup(){
   const d=ui.draft,edit=state&&state.setup;
   const ao=sel=>d.accounts.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name||'(chưa đặt tên)')}</option>`).join('');
-  const f=(sec,i,k,v,ph,mode)=>`<input data-sec="${sec}" data-i="${i}" data-f="${k}" value="${esc(v)}" ${ph?`placeholder="${ph}"`:''} ${mode==='money'?'class="money" inputmode="numeric"':mode==='num'?'inputmode="numeric"':mode==='dec'?'inputmode="decimal"':''}>`;
+  const f=(sec,i,k,v,ph,mode)=>`<input data-sec="${sec}" data-i="${i}" data-f="${k}" value="${esc(v)}" ${ph?`placeholder="${ph}"`:''} ${mode==='money'?'class="money" inputmode="none"':mode==='num'?'inputmode="numeric"':mode==='dec'?'inputmode="decimal"':''}>`;
   const L=(label,inner)=>`<label class="fl">${label}${inner}</label>`;
   /* Sửa thiết lập: mặc định thu gọn từng khoản (lần đầu thiết lập thì mở hết); ▲▼ để sắp xếp thủ công */
   const isOpen=id=>!edit||ui.open.has(id);
@@ -1061,10 +1189,11 @@ function viewSetup(){
   const addBtn=(label,sec,type)=>`<button class="addbtn" data-act="addRow" data-sec="${sec}" ${type?`data-type="${type}"`:''}>＋ ${label}</button>`;
   const recs=type=>d.recurring.map((r,i)=>[r,i]).filter(([r])=>r.type===type);
   const rec=type=>recs(type).map(([r,i],n)=>card(r.id,head('recurring',i,n+1,r.name||(type==='income'?'Khoản thu mới':'Khoản chi mới'),
-      [r.cur==='USD'&&r.usd?fmtUsd(r.usd)+' ≈ '+fmt(recAmount(r)):r.amount?fmt(r.amount):'',r.day?'ngày '+r.day:''].filter(Boolean).join(' · '),r.id),`
+      [r.cur==='USD'&&r.usd?fmtUsd(r.usd)+' ≈ '+fmt(recAmount(r)):r.amount?fmt(r.amount):'',isWeek(r)?WD[+r.wd]+' hằng tuần':r.day?'ngày '+r.day:''].filter(Boolean).join(' · '),r.id),`
     <div class="grid2">${L('Tên khoản',f('recurring',i,'name',r.name,type==='income'?'VD: Lương':'VD: Thuê nhà'))}${r.cur==='USD'?L('Số tiền (USD)',f('recurring',i,'usd',fmtDec(r.usd),'VD: 20','dec')):L('Số tiền (VNĐ)',f('recurring',i,'amount',r.amount?fmtN(r.amount):'','0','money'))}</div>
     <div class="grid2">${L('Loại tiền',sel('recurring',i,'cur',[['VND','VNĐ'],['USD','USD']],r.cur==='USD'?'USD':'VND'))}${r.cur==='USD'?L('Phí ngoại tệ (%)',f('recurring',i,'fee',fmtDec(feeOf(r)),'VD: 2,5','dec')):'<span></span>'}</div>
-    <div class="grid2">${L('Ngày trong tháng',f('recurring',i,'day',r.day,'1-31','num'))}${L(type==='income'?'Nhận vào tài khoản':'Trả từ tài khoản',`<select data-sec="recurring" data-i="${i}" data-f="acc">${ao(r.acc)}</select>`)}</div>`)).join('');
+    ${type==='expense'?`<div class="grid2">${L('Lặp lại',sel('recurring',i,'freq',[['','Hằng tháng'],['week','Hằng tuần']],r.freq||''))}<span></span></div>`:''}
+    <div class="grid2">${isWeek(r)?L('Trả vào thứ',sel('recurring',i,'wd',WD_ORDER.map(d=>[String(d),WD[d]]),String(r.wd))):L('Ngày trong tháng',f('recurring',i,'day',r.day,'1-31','num'))}${L(type==='income'?'Nhận vào tài khoản':'Trả từ tài khoản',`<select data-sec="recurring" data-i="${i}" data-f="acc">${ao(r.acc)}</select>`)}</div>`)).join('');
   const brandSel=(a,i)=>`<div class="brandrow"><div class="aic">${accIcon(a)}</div><select data-sec="accounts" data-i="${i}" data-f="brand" aria-label="Ngân hàng hoặc ví"><option value="">${a.type==='wallet'?'— Chọn ví điện tử —':a.type==='paylater'?'— Chọn dịch vụ trả sau —':'— Chọn ngân hàng —'}</option>
       ${[['bank','Ngân hàng'],['wallet','Ví điện tử'],['paylater','Mua trước trả sau']].sort((p,q)=>(q[0]===(a.type==='credit'?'bank':a.type))-(p[0]===(a.type==='credit'?'bank':a.type))).map(([t,l])=>`<optgroup label="${l}">${BRANDS.filter(b=>b[3]===t).map(b=>`<option value="${b[0]}" ${a.brand===b[0]?'selected':''}>${esc(b[1])}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
   const accs=d.accounts.map((a,i)=>card(a.id,head('accounts',i,i+1,a.name||'Tài khoản mới',ACC_TYPES[a.type]+(a.opening?' · '+(isDebt(a)?'nợ ':'')+fmt(a.opening):''),a.id),`
@@ -1085,7 +1214,7 @@ function viewSetup(){
   <div class="snav"><button data-act="jump" data-id="s-acc">💳 Tài khoản (${d.accounts.length})</button><button data-act="jump" data-id="s-loan">📆 Trả góp (${d.loans.length})</button><button data-act="jump" data-id="s-exp">💸 Chi cố định (${nExp})</button><button data-act="jump" data-id="s-inc">💰 Thu nhập (${nInc})</button></div>
   ${section('s-acc','s-acc','💳','Tài khoản & số dư',d.accounts.length,accs,addBtn('Thêm tài khoản','accounts'),'','accounts')}
   ${section('s-loan','s-loan','📆','Trả góp',d.loans.length,loans,addBtn('Thêm khoản trả góp','loans'))}
-  ${section('s-exp','s-exp','💸','Chi cố định hằng tháng',nExp,rec('expense'),addBtn('Thêm khoản chi','recurring','expense'),'Khoản nào để trống số tiền sẽ được bỏ qua.','recurring','expense')}
+  ${section('s-exp','s-exp','💸','Chi cố định',nExp,rec('expense'),addBtn('Thêm khoản chi','recurring','expense'),'Khoản nào để trống số tiền sẽ được bỏ qua.','recurring','expense')}
   ${section('s-inc','s-inc','💰','Thu nhập hằng tháng',nInc,rec('income'),addBtn('Thêm khoản thu','recurring','income'),'Job làm thêm không đều thì ghi theo từng lần nhận ở tab Ghi sổ.','recurring','income')}
   <div class="savebar">${edit?`<button class="outline" data-act="cancelSetup" style="flex:0 0 90px">Hủy</button>`:''}<button class="primary" data-act="finish">${edit?'💾 Lưu thay đổi':'Bắt đầu ghi sổ'}</button></div>`;
 }
@@ -1100,7 +1229,8 @@ function finish(){
   const loans=d.loans.filter(l=>l.name.trim()&&l.amount>0&&l.remaining>0).map(l=>({id:l.id,name:l.name.trim(),amount:l.amount,interest:Math.min(l.interest||0,l.amount),day:l.day||1,remaining:l.remaining+paidOf(l.id),acc:fix(l.acc)}));
   const recurring=d.recurring.filter(r=>r.name.trim()&&(r.cur==='USD'?r.usd>0:r.amount>0)).map(r=>{const o={...r,name:r.name.trim(),day:r.day||1,acc:fix(r.acc),cat:r.cat||(r.type==='income'?'Thu khác':CAT_GUESS(r.name))};
     if(o.cur==='USD'){o.fee=feeOf(o);o.lastRate=usdRate()||o.lastRate||0;o.amount=recAmount(o)}else{o.cur='VND';o.usd=0}return o});
-  state={v:2,setup:true,startDate:d.startDate||today(),accounts,loans,recurring,tx:old?old.tx:[]};
+  /* Giữ nguyên dữ liệu khác (mẫu ghi nhanh, vay nợ, giá đã nhập, danh sách đã xóa…) */
+  state=Object.assign({},old,{v:2,setup:true,startDate:d.startDate||today(),accounts,loans,recurring,tx:old?old.tx:[]});
   persist();ui.draft=null;ui.view=old?'accounts':'today';ui.date=today();render();scrollTo(0,0);toast(old?'Đã lưu':'Xong! Bắt đầu ghi sổ thôi');return true;
 }
 function sample(){
@@ -1135,7 +1265,8 @@ function sample(){
 }
 
 /* ---------- Render & sự kiện ---------- */
-function stash(){const a=$('#amt');if(a){ui.amtVal=a.value;ui.noteVal=$('#note').value}}
+function stash(){const a=$('#amt');if(a){ui.amtVal=a.value;ui.noteVal=$('#note').value}
+  if(ui.pdForm&&ui.pdForm.mode==='new')document.querySelectorAll('#app [data-pd]').forEach(x=>ui.pdForm[x.dataset.pd]=x.value)}
 function render(){
   stash();
   const app=$('#app'),tabs=$('#tabs');
@@ -1145,6 +1276,7 @@ function render(){
   const tv=ui.view==='settings'?'accounts':ui.view;
   tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.view===tv));
   const a=$('#amt');if(a){a.value=ui.amtVal||'';$('#note').value=ui.noteVal||''}
+  if(calc.el&&!calc.el.isConnected)calcClose();
   saveView();
 }
 function clearForm(){const a=$('#amt');if(a){a.value='';$('#note').value=''}ui.amtVal='';ui.noteVal=''}
@@ -1164,7 +1296,7 @@ const ACT={
   pdDir(el){ui.pdForm.dir=el.dataset.v;render()},
   pdCancel(){ui.pdForm=null;render()},
   pdSave(){const f=ui.pdForm,who=(f.who||'').trim(),amount=parseAmt(f.amount);if(!who||!amount){toast('Nhập tên người và số tiền');return}
-    const acc=f.acc===undefined?((state.accounts.find(a=>!isDebt(a))||{}).id||''):f.acc,p={id:uid(),who,dir:f.dir||'borrow',amount,date:f.date||today(),due:f.due||'',note:(f.note||'').trim(),acc};
+    const acc=f.acc===undefined?((state.accounts.find(a=>!isDebt(a))||{}).id||''):f.acc,p={id:uid(),ts:Date.now(),who,dir:f.dir||'borrow',amount,date:f.date||today(),due:f.due||'',note:(f.note||'').trim(),acc};
     state.pdebts=pdebtsOf().concat([p]);
     if(acc)state.tx.push({id:uid(),ts:Date.now(),date:p.date,type:'pdebt',pid:p.id,kind:'open',flow:p.dir==='borrow'?'in':'out',amount,acc,note:p.dir==='borrow'?'Vay '+who:'Cho '+who+' vay'});
     ui.pdForm=null;persist();render();toast('Đã lưu khoản '+(p.dir==='borrow'?'vay':'cho vay'))},
@@ -1180,6 +1312,11 @@ const ACT={
   xmCat(el){ui.xmCat=el.dataset.v;ui.xmOpen=null;render()},
   xmSort(){const o=['','desc','asc'];ui.xmSort=o[(o.indexOf(ui.xmSort||'')+1)%3];render()},
   xmOpen(el){ui.xmOpen=ui.xmOpen===el.dataset.k?null:el.dataset.k;render()},
+  dtKind(el){ui.dtKind=el.dataset.v;ui.dtBrand='';ui.dtOpen=null;render()},
+  dtSeg(el){ui.dtSeg=el.dataset.v;ui.dtBrand='';ui.dtOpen=null;render()},
+  dtBrand(el){ui.dtBrand=el.dataset.v;ui.dtOpen=null;render()},
+  dtSort(){const o=['','desc','asc'];ui.dtSort=o[(o.indexOf(ui.dtSort||'')+1)%3];render()},
+  dtOpen(el){ui.dtOpen=ui.dtOpen===el.dataset.k?null:el.dataset.k;render()},
   bbBrand(el){const s=bbOf(),k=el.dataset.k;s.brands=s.brands.includes(k)?s.brands.filter(x=>x!==k):s.brands.concat([k]);state.carSearch=s;persist();render()},
   addCar(){const n=$('#carName').value.trim();if(!n){toast('Nhập tên mẫu xe');return}
     saveCars(cs=>{if(!cs.some(c=>norm2(c.name)===norm2(n)))cs.push({id:carSlug(n)+'-'+uid().slice(0,4),name:n})});toast('Đã thêm '+n)},
@@ -1227,19 +1364,21 @@ const ACT={
   applyRecon(){let c=0;document.querySelectorAll('.recIn').forEach(inp=>{if(!inp.value.trim())return;const a=accById(inp.dataset.id),v=parseAmt(inp.value),diff=(isDebt(a)?-v:v)-bal(a.id,ui.date);if(diff){state.tx.push({id:uid(),ts:Date.now()+c,date:ui.date,type:'adjust',amount:diff,cat:null,acc:a.id,note:'Điều chỉnh số dư'});c++}});
     ui.recon=false;persist();render();toast(c?`Đã điều chỉnh ${c} tài khoản`:'Số dư đã khớp')},
   mon(el){const m=addMonths(ui.month,+el.dataset.d),max=addMonths(today().slice(0,7),12);ui.month=m>max?max:m;ui.fix=null;render()},
-  payFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;const v=prompt((i.type==='income'?'Số tiền nhận: ':'Số tiền trả: ')+i.name+(i.usd?'\n'+i.usdNote+'\nSửa theo số tiền thực bị trừ nếu khác:':''),fmtN(i.amount));if(v===null)return;const amount=parseAmt(v);if(!amount){toast('Số tiền không hợp lệ');return}
+  payFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;const v=prompt((i.type==='income'?'Số tiền nhận: ':'Số tiền trả: ')+i.name+(i.week?' (tuần '+dm(i.date)+')':'')+(i.usd?'\n'+i.usdNote+'\nSửa theo số tiền thực bị trừ nếu khác:':''),fmtN(i.amount));if(v===null)return;const amount=parseAmt(v);if(!amount){toast('Số tiền không hợp lệ');return}
     const T=today(),t={id:uid(),ts:Date.now(),date:ui.month===T.slice(0,7)?T:i.date,type:i.type,amount,cat:i.cat,acc:i.acc,note:i.name,ref:i.key};if(i.toAcc)t.toAcc=i.toAcc;usdTag(t,i);state.tx.push(t);persist();render();toast('Đã ghi: '+i.name)},
-  undoFix(el){const i=ui.fixMap[el.dataset.key];if(!i||!i.done)return;if(!confirm('Bỏ đánh dấu "'+i.name+'"? Giao dịch đã ghi sẽ bị xóa.'))return;state.tx=state.tx.filter(t=>t.id!==i.done.id);persist();render()},
-  addFix(el){const t=el.dataset.type;ui.fix={id:null,type:t,name:'',amount:0,day:1,acc:state.accounts[0]&&state.accounts[0].id,cat:t==='income'?INC_CATS[0]:'Khác'};render()},
+  undoFix(el){const i=ui.fixMap[el.dataset.key];if(!i||!i.done)return;if(!confirm('Bỏ đánh dấu "'+i.name+(i.week?' '+dm(i.date):'')+'"? Giao dịch đã ghi sẽ bị xóa.'))return;state.tx=state.tx.filter(t=>t.id!==i.done.id);persist();render()},
+  addFix(el){const t=el.dataset.type;ui.fix={id:null,type:t,freq:el.dataset.freq||undefined,wd:new Date().getDay(),name:'',amount:0,day:1,acc:state.accounts[0]&&state.accounts[0].id,cat:t==='income'?INC_CATS[0]:'Khác'};render()},
   editFix(el){const r=state.recurring.find(x=>x.id===el.dataset.id);if(!r)return;ui.fix=Object.assign({},r);render()},
   cancelFix(){ui.fix=null;render()},
   fxCur(el){Object.assign(ui.fix,readFix());ui.fix.cur=el.value;render()},
   saveFix(){const f=readFix();if(!f.name||!(f.cur==='USD'?f.usd:f.amount)){toast(f.cur==='USD'?'Nhập tên và số USD':'Nhập tên và số tiền');return}
     const data={name:f.name,day:f.day,acc:f.acc,cat:f.cat,type:ui.fix.type,cur:f.cur};
+    /* Thêm mới hoặc đổi thứ thì tính từ hôm nay, không bắt trả bù các tuần trước */
+    if(isWeek(ui.fix))Object.assign(data,{freq:'week',wd:f.wd,from:ui.fix.id&&+ui.fix.wd===f.wd&&ui.fix.from||today()});
     if(f.cur==='USD'){Object.assign(data,{usd:f.usd,fee:f.fee,lastRate:usdRate()||ui.fix.lastRate||0});data.amount=recAmount(data)}else Object.assign(data,{amount:f.amount,usd:0});
     if(ui.fix.id)Object.assign(state.recurring.find(x=>x.id===ui.fix.id),data);else state.recurring.push(Object.assign({id:uid()},data));
     ui.fix=null;persist();render();toast('Đã lưu')},
-  delFix(){if(!confirm('Xóa khoản hằng tháng này? Các giao dịch đã ghi vẫn giữ nguyên.'))return;state.recurring=state.recurring.filter(x=>x.id!==ui.fix.id);ui.fix=null;persist();render()},
+  delFix(){if(!confirm('Xóa khoản cố định này? Các giao dịch đã ghi vẫn giữ nguyên.'))return;state.recurring=state.recurring.filter(x=>x.id!==ui.fix.id);ui.fix=null;persist();render()},
   editSetup(){ui.draft=draftFromState();ui.view='setup';render();scrollTo(0,0)},
   cancelSetup(){ui.draft=null;ui.view='accounts';render()},
   finish(){finish()},
@@ -1280,6 +1419,47 @@ const ACT={
   disconnectSync(){if(!confirm('Ngắt đồng bộ trên máy này? Dữ liệu trên máy và trên GitHub vẫn giữ nguyên.'))return;sync=null;saveSync();render()},
   syncBtn(){syncNow(true)}
 };
+/* ---------- Bàn phím máy tính: tự mở khi chạm vào ô số tiền; bàn phím máy vẫn gõ được ---------- */
+const calc={el:null,start:'',fresh:false,off:0};
+const CKEYS=[['C','ac'],['÷','op'],['×','op'],['⌫','op'],['7'],['8'],['9'],['−','op'],['4'],['5'],['6'],['+','op'],['1'],['2'],['3'],['=','op'],['0'],['00'],['000'],['Xong','ok']];
+const CNAME={C:'Xóa hết','÷':'Chia','×':'Nhân','⌫':'Xóa một số','−':'Trừ','+':'Cộng','=':'Bằng'};
+$('#calc').innerHTML=`<div class="ctop"><span class="cexp"></span><b class="cres"></b></div><div class="ckeys">${CKEYS.map(([k,c])=>`<button type="button" class="${c||''}" data-ck="${k}" ${CNAME[k]?`aria-label="${CNAME[k]}"`:''}>${k}</button>`).join('')}</div>`;
+const fmtExpr=v=>v.replace(/\s/g,'').replace(/\d[\d.]*/g,n=>fmtN(+n.replace(/\./g,''))).replace(/[+\-−*×\/÷]/g,o=>' '+({'-':'−','*':'×','/':'÷'}[o]||o)+' ').trim();
+function calcShow(){if(!calc.el)return;const v=calc.el.value,ex=OPS.test(v);$('.cexp').textContent=ex?'\u200e'+v+' =':'';$('.cres').textContent=fmt(parseAmt(v))}
+function calcOpen(el){
+  clearTimeout(calc.off);calc.el=el;calc.start=el.value;calc.fresh=false;calcShow();
+  document.body.classList.add('calcon');$('#calc').classList.add('show');
+  setTimeout(()=>{if(calc.el!==el)return;const gap=el.getBoundingClientRect().bottom+16-(innerHeight-$('#calc').offsetHeight);if(gap>0)scrollBy({top:gap,behavior:'smooth'})},60);
+}
+function calcClose(){
+  const el=calc.el;if(!el)return;calc.el=null;$('#calc').classList.remove('show');
+  /* chờ một chút mới thu khoảng trống, để nút vừa chạm không bị xê dịch */
+  calc.off=setTimeout(()=>document.body.classList.remove('calcon'),350);
+  if(!el.isConnected)return;
+  if(OPS.test(el.value)){const v=parseAmt(el.value);el.value=v?fmtN(v):''}
+  if(el.value!==calc.start)el.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function calcKey(k){
+  const el=calc.el;if(!el)return;
+  if(k==='Xong'){el.blur();return}
+  let v=el.value.trim();const all=v&&el.selectionStart===0&&el.selectionEnd===el.value.length,digit=/^\d+$/.test(k);
+  if(k==='C')v='';
+  else if(k==='⌫')v=all?'':v.replace(/\s/g,'').slice(0,-1);
+  else if(k==='='){if(OPS.test(v)){const r=parseAmt(v);v=r?fmtN(r):'';}}
+  else if(digit){if(all||calc.fresh)v='';const last=v.replace(/[\s.]/g,'').split(OPS).pop();if(/^0/.test(k)&&(!last||!+last)){if(OPS.test(v)&&k!=='0'||!v)return}if((last+k).length<=13)v+=k}
+  else if(v){v=v.replace(/[\s+\-−*×\/÷]+$/,'')+k}
+  calc.fresh=k==='=';
+  el.value=fmtExpr(v);el.setSelectionRange(el.value.length,el.value.length);el.scrollLeft=el.scrollWidth;calcShow();
+}
+$('#calc').addEventListener('pointerdown',e=>e.preventDefault());
+$('#calc').addEventListener('mousedown',e=>e.preventDefault());   /* giữ con trỏ ở ô đang nhập */
+$('#calc').addEventListener('click',e=>{const b=e.target.closest('[data-ck]');if(b)calcKey(b.dataset.ck)});
+document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('input.money')&&e.target!==calc.el){calcClose();calcOpen(e.target)}});
+document.addEventListener('focusout',e=>{if(e.target===calc.el)calcClose()});
+document.addEventListener('input',e=>{if(e.target===calc.el){calc.fresh=false;setTimeout(calcShow,0)}});
+/* Gõ phép tính bằng bàn phím máy: tính ra kết quả trước khi lưu */
+document.addEventListener('change',e=>{const el=e.target;if(!el.classList||!el.classList.contains('money'))return;if(OPS.test(el.value)){const v=parseAmt(el.value);el.value=v?fmtN(v):''}if(el===calc.el)calc.start=el.value},true);
+document.addEventListener('keydown',e=>{if(!calc.el||e.target!==calc.el)return;if(e.key==='Escape'||(e.key==='Enter'&&e.target.id!=='amt')){e.preventDefault();e.target.blur()}});
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(el&&ACT[el.dataset.act]){if(el.dataset.act==='del')e.stopPropagation();ACT[el.dataset.act](el,e)}});
 document.addEventListener('input',e=>{const el=e.target;if(el.classList.contains('money')&&/^[\d.]*$/.test(el.value)){const d=el.value.replace(/\./g,'');el.value=d?fmtN(+d):''}});
 document.addEventListener('change',e=>{
@@ -1301,7 +1481,7 @@ document.addEventListener('change',e=>{
   if(el.dataset.fuel){state.fuel=state.fuel||{};const v=parseAmt(el.value);state.fuel[el.dataset.fuel]=v;el.value=v?fmtN(v):'';state.fuelDate=today();persist();const d=$('#fuelDate');if(d)d.textContent=dmy(today());toast('Đã lưu giá');return}
   if(el.id==='fxCur'){ACT.fxCur(el);return}
   if(el.id==='fxName'){if(ui.fix&&!ui.fix.id&&ui.fix.type==='expense')$('#fxCat').value=CAT_GUESS(el.value);return}
-  if(el.id==='imp'){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.accounts||!o.tx)throw 0;if(!confirm('Thay dữ liệu hiện tại bằng file sao lưu?'))return;if(o.theme&&THEMES[o.theme.p]){theme=o.theme;saveTheme();applyTheme()}delete o.theme;state=o;persist();ui.view='today';render();toast('Đã khôi phục')}catch(x){toast('File không hợp lệ')}};r.readAsText(f);el.value='';return}
+  if(el.id==='imp'){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.accounts||!o.tx)throw 0;if(!confirm('Thay dữ liệu hiện tại bằng file sao lưu?'))return;if(o.theme&&THEMES[o.theme.p]){theme=o.theme;saveTheme();applyTheme()}delete o.theme;state=restorePd(o);persist();ui.view='today';render();toast('Đã khôi phục')}catch(x){toast('File không hợp lệ')}};r.readAsText(f);el.value='';return}
   if(!ui.draft||!el.dataset.f)return;
   const k=el.dataset.f,row=ui.draft[el.dataset.sec][+el.dataset.i];
   if(['opening','amount','limit','interest'].includes(k)){row[k]=parseAmt(el.value);el.value=row[k]?fmtN(row[k]):''}
@@ -1313,7 +1493,8 @@ document.addEventListener('change',e=>{
     if(b.t==='paylater')row.type='paylater';else if(row.type!=='credit')row.type=b.t;
     if(!row.name.trim()||/^(thẻ ngân hàng|ví điện tử|thẻ tín dụng|trả sau)\s*\d*$/i.test(row.name.trim())||old)row.name=row.type==='credit'?'Thẻ tín dụng '+b.n:b.n;
     render()}
-  if(k==='type'||k==='cur')render();
+  if(k==='freq'||k==='wd'){if(isWeek(row)){if(row.wd==null)row.wd=new Date().getDay();row.wd=+row.wd;row.from=today()}else delete row.freq}
+  if(k==='type'||k==='cur'||k==='freq')render();
   if(k==='name'&&el.dataset.sec==='accounts'&&!row.brand){const c=el.closest('.ecard'),ic=c&&c.querySelector('.aic'),hb=c&&c.querySelector('.ehead b');if(ic)ic.innerHTML=accIcon(row);if(hb)hb.textContent=row.name||'Tài khoản mới'}
   else if(k==='name'&&el.closest('.ecard')){const hb=el.closest('.ecard').querySelector('.ehead b');if(hb)hb.textContent=el.value||'Khoản mới'}
   if(k==='name'&&el.dataset.sec==='accounts')document.querySelectorAll(`option[value="${row.id}"]`).forEach(o=>o.textContent=row.name||'(chưa đặt tên)');
@@ -1346,7 +1527,7 @@ let sw0=null;
 const tabOrder=()=>[...document.querySelectorAll('#tabs button')].map(b=>b.dataset.view);
 const slideTo=(el,x,ms)=>{el.style.transition=ms?`transform ${ms}ms cubic-bezier(.2,.7,.3,1)`:'none';el.style.transform=x?`translate3d(${x}px,0,0)`:'translate3d(0,0,0)'};
 document.addEventListener('touchstart',e=>{
-  if(e.touches.length!==1||$('#tabs').hidden||ui.accEdit||sw0&&sw0.busy||e.target.closest('input,select,textarea,.fc,.chart,.themes,.dhandle,.sugs,.snav,.bbbrands')){sw0=null;return}
+  if(e.touches.length!==1||$('#tabs').hidden||ui.accEdit||sw0&&sw0.busy||e.target.closest('input,select,textarea,.fc,.chart,.themes,.dhandle,.sugs,.snav,.bbbrands,.calc')){sw0=null;return}
   const p=e.touches[0],order=tabOrder(),i=order.indexOf(ui.view==='settings'?'accounts':ui.view);
   sw0={x:p.clientX,y:p.clientY,t:Date.now(),lock:null,dx:0,order,i};
 },{passive:true});

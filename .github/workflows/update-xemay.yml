@@ -1,5 +1,5 @@
-# Mỗi tuần tự lấy bảng giá xe máy mới Honda/Yamaha từ trang chính thức và cập nhật xemay.json cho app.
-name: Cập nhật bảng giá xe máy
+# Mỗi tuần tự lấy giá xe máy mới (Honda/Yamaha) và giá điện thoại, máy tính bảng, rồi cập nhật file json cho app.
+name: Cập nhật bảng giá xe máy, điện thoại
 
 on:
   schedule:
@@ -16,23 +16,32 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Lấy bảng giá mới
+      - name: Lấy giá xe máy
         shell: pwsh
         run: ./update-xemay.ps1
 
+      - name: Lấy giá điện thoại, máy tính bảng
+        if: ${{ !cancelled() }}   # trang này lỗi không làm hỏng bảng giá kia
+        shell: pwsh
+        run: ./update-dienthoai.ps1
+
       - name: Lưu nếu giá có thay đổi
+        if: ${{ !cancelled() }}
         run: |
-          # Chỉ commit khi danh sách xe/giá đổi (bỏ qua ngày cập nhật)
-          if git diff --quiet -- xemay.json; then echo "Không có thay đổi"; exit 0; fi
-          old=$(git show HEAD:xemay.json | jq -S -c 'del(.updated)')
-          new=$(jq -S -c 'del(.updated)' xemay.json)
-          if [ "$old" = "$new" ]; then echo "Giá không đổi, chỉ khác ngày - bỏ qua"; git checkout -- xemay.json; exit 0; fi
+          # Chỉ commit file có danh sách/giá đổi (bỏ qua ngày cập nhật)
+          for f in xemay.json dienthoai.json; do
+            if git diff --quiet -- "$f"; then echo "$f: không có thay đổi"; continue; fi
+            old=$(git show HEAD:"$f" | jq -S -c 'del(.updated)')
+            new=$(jq -S -c 'del(.updated)' "$f")
+            if [ "$old" = "$new" ]; then echo "$f: giá không đổi, chỉ khác ngày - bỏ qua"; git checkout -- "$f"; continue; fi
+            git add "$f"
+          done
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add xemay.json
-          git commit -m "Tự cập nhật bảng giá xe máy $(date +%Y-%m-%d)"
+          git commit -m "Tự cập nhật bảng giá $(date +%Y-%m-%d)"
           git push
