@@ -240,11 +240,7 @@ body.calcon #app{padding-bottom:calc(370px + env(safe-area-inset-bottom))}
 .fx .pay{background:var(--accent);color:var(--on-accent);border-radius:9px;padding:7px 11px;font-weight:600;font-size:13px;flex:none}
 .fx .okb{color:var(--green);font-weight:600;font-size:12.5px;padding:7px 2px;flex:none;white-space:nowrap}
 .fxsub{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:14px;padding-top:10px;border-top:2px solid var(--line);font-size:13.5px}.fxsub small{color:var(--muted)}
-.ch+.fxsub{margin-top:4px;padding-top:0;border-top:0}.fxsub+.fx,.fxsub+.wkrow,.fxsub+.wkrow .fx{border-top:0}
-.wkrow{border-top:1px solid var(--line);padding-bottom:9px}.wkrow .fx{border-top:0;padding-bottom:5px}.fx .am small{color:var(--muted);font-weight:500;font-size:11.5px}
-.wks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 5px}
-.wkb{border:1px solid var(--accent);color:var(--accent);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:600;background:var(--card)}
-.wkb.now{background:var(--accent);color:var(--on-accent)}.wkb.late{border-color:var(--red);color:var(--red)}.wkb.ok{border-color:var(--line);color:var(--green);background:var(--bg)}.wkb.plan{border:1px dashed var(--line);color:var(--muted);font-weight:500}
+.ch+.fxsub{margin-top:4px;padding-top:0;border-top:0}.fxsub+.fx{border-top:0}
 .fxform{border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:10px;background:var(--accent-soft)}
 .logo{display:grid;place-items:center;width:100%;height:100%;border-radius:11px;color:#fff;font-weight:800;letter-spacing:-.02em;line-height:1;text-align:center;overflow:hidden}
 .aic:has(.lg){width:62px;background:#fff;border:1px solid var(--line);padding:3px 4px}
@@ -697,14 +693,6 @@ function fixRow(i,wkDay){
     :`<button class="pay" data-act="payFix" data-key="${i.key}">${i.type==='income'?'Nhận':'Trả'}</button>`;
   return `<div class="fx ${i.done?'done':''}"><div class="ic">${ic}</div><div class="bd" ${r?`data-act="editFix" data-id="${i.rid||i.key.slice(2)}"`:''}><b>${esc(i.name)}</b><small>${wkDay===true?['CN','T2','T3','T4','T5','T6','T7'][parseD(i.date).getDay()]+' '+dm(i.date):'Ngày '+(+i.date.slice(8))} · ${esc(accName(i.acc))}${!i.done&&i.date<T?' · <span class="late">trễ hạn</span>':''}${i.usd&&!i.done?`<br>💵 ${i.usdNote}`:i.usd&&i.done&&i.done.usd?`<br>💵 ${fmtUsd(i.done.usd)} · ${fmtN(i.done.rate)}đ/USD`:''}</small></div><div class="am ${i.type==='income'?'in':''}">${fmt(i.done?i.done.amount:i.amount)}</div>${st}</div>`;
 }
-/* Chi tuần: mỗi khoản một khối, mỗi tuần trong tháng một nút để đánh dấu đã trả */
-function weekRows(items,mk){
-  const T=today(),fut=mk>T.slice(0,7);
-  return state.recurring.filter(r=>isWeek(r)&&r.type==='expense').map(r=>{const its=items.filter(i=>i.rid===r.id),paidN=its.filter(i=>i.done).length;
-    return `<div class="wkrow"><div class="fx"><div class="ic">${ICON[r.cat]||'📦'}</div><div class="bd" data-act="editFix" data-id="${r.id}"><b>${esc(r.name)}</b><small>${WD[+r.wd]} hằng tuần · ${esc(accName(r.acc))}${isUsd(r)?`<br>💵 ${usdNote(r)}`:''}</small></div><div class="am">${fmt(recAmount(r))}<small>/tuần</small></div></div>
-      <div class="wks">${its.map(i=>fut?`<span class="wkb plan">${dm(i.date)}</span>`:`<button class="wkb ${i.done?'ok':i.date<T?'late':i.date===T?'now':''}" data-act="${i.done?'undoFix':'payFix'}" data-key="${i.key}" aria-label="${esc(r.name)} ${dm(i.date)}: ${i.done?'đã trả, chạm để bỏ':'chưa trả, chạm để trả'}">${i.done?'✓ ':''}${dm(i.date)}</button>`).join('')||'<small class="muted">Không có kỳ nào trong tháng này</small>'}</div>
-      ${its.length&&!fut?`<small class="muted">Đã trả ${paidN}/${its.length} tuần · ${fmt(its.filter(i=>i.done).reduce((s,i)=>s+i.done.amount,0))} / ${fmt(its.reduce((s,i)=>s+(i.done?i.done.amount:i.amount),0))}</small>`:''}</div>`}).join('');
-}
 /* Các khoản chi cố định của tuần này và tuần sau (gồm cả phần lấn sang tháng kế bên) */
 function nearWeeks(items,mk){
   const T=today(),mon=addDays(T,-((parseD(T).getDay()+6)%7)),end=addDays(mon,13),pm=mon.slice(0,7),nm=end.slice(0,7);
@@ -713,7 +701,8 @@ function nearWeeks(items,mk){
   if(pm<mk)all=dueItems(pm).filter(i=>i.week&&i.type!=='income').concat(all);
   if(nm>mk)all=all.concat(dueItems(nm).filter(i=>i.type!=='income'&&!(i.type==='transfer'&&all.some(x=>x.key===i.key&&!x.done))));
   const pick=(a,b)=>all.filter(i=>i.date>=a&&i.date<=b);
-  return [['📌 Tuần này',mon,addDays(mon,6)],['⏭️ Tuần sau',addDays(mon,7),end]].map(([t,a,b])=>({t,a,b,list:pick(a,b)}));
+  const late=all.filter(i=>!i.done&&i.date<mon&&(i.date>=mk||i.date>=addDays(T,-7)));
+  return [...(late.length?[{t:'⚠️ Trễ hạn',list:late}]:[]),...[['📌 Tuần này',mon,addDays(mon,6)],['⏭️ Tuần sau',addDays(mon,7),end]].map(([t,a,b])=>({t,a,b,list:pick(a,b)}))];
 }
 function readFix(){const cur=($('#fxCur')||{}).value||'VND',a=$('#fxAmt').value,fe=$('#fxFee');
   return {name:$('#fxName').value.trim(),cur,amount:cur==='USD'?0:parseAmt(a),usd:cur==='USD'?parseDec(a):0,fee:fe?parseDec(fe.value):feeOf(ui.fix||{}),
@@ -749,9 +738,8 @@ function viewMonth(){
   const by={};mt.filter(isSpend).forEach(t=>by[t.cat]=(by[t.cat]||0)+t.amount);
   const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]:1;
   const items=dueItems(mk);ui.fixMap={};items.forEach(i=>ui.fixMap[i.key]=i);
-  const outs=items.filter(i=>i.type!=='income'),mOuts=outs.filter(i=>!i.week),wOuts=outs.filter(i=>i.week),ins=items.filter(i=>i.type==='income');
+  const outs=items.filter(i=>i.type!=='income'),ins=items.filter(i=>i.type==='income');
   const near=mk===T.slice(0,7)?nearWeeks(items,mk):[];near.forEach(g=>g.list.forEach(i=>{if(i.week)ui.fixMap[i.key]=i}));
-  const nearSet=new Set(near.flatMap(g=>g.list)),mRest=mOuts.filter(i=>!nearSet.has(i));
   const left=a=>a.filter(i=>!i.done).reduce((s,i)=>s+i.amount,0);
   const fut=mk>T.slice(0,7),maxMk=addMonths(T.slice(0,7),12);
   /* Tháng sau: Thu/Chi là số dự kiến từ các khoản cố định (chưa gồm chi sinh hoạt và trả thẻ) */
@@ -761,13 +749,11 @@ function viewMonth(){
     <p class="hint" style="text-align:center">Chỉ tính các khoản thu chi cố định và trả góp, chưa gồm chi sinh hoạt hằng ngày và thanh toán thẻ. Xem đầy đủ hơn ở tab Dự báo.</p></div>`
   :`<div class="card"><div class="stats3"><div><small>Thu</small><b class="in">${fmt(inc)}</b></div><div><small>Chi</small><b class="out">${fmt(exp)}</b></div><div><small>Còn lại</small><b>${fmt(inc-exp)}</b></div></div>${chartHtml()}</div>`}
   <div class="card"><div class="ch"><h3>Chi cố định</h3><small class="muted">${outs.length?(left(outs)?'Còn phải trả '+fmt(left(outs)):'Đã trả hết ✓'):''}</small></div>
-    ${near.map(g=>`<div class="fxsub"><b>${g.t} <small>${dm(g.a)} – ${dm(g.b)}</small></b><small>${left(g.list)?'Còn '+fmt(left(g.list)):g.list.length?'Đã trả hết ✓':''}</small></div>
-    ${g.list.map(i=>fixRow(i,true)).join('')||'<div class="empty">Không có khoản nào đến hạn</div>'}`).join('')}
-    <div class="fxsub"><b>📅 Chi tháng${near.length?' <small>(các ngày khác)</small>':''}</b><small>${left(mRest)?'Còn '+fmt(left(mRest)):''}</small></div>
-    ${mRest.map(i=>fixRow(i)).join('')||`<div class="empty">${mOuts.length?'Không còn khoản nào khác':'Chưa có khoản nào'}</div>`}${fixForm('expense')}
-    <div class="fxsub"><b>🗓️ Chi tuần</b><small>${left(wOuts)?'Còn '+fmt(left(wOuts)):wOuts.length?'Đã trả hết ✓':''}</small></div>
-    ${weekRows(wOuts,mk)||'<div class="empty">Các khoản đều đặn mỗi tuần: tiền chợ, đổ xăng, học thêm…</div>'}${fixForm('expense','week')}
-    ${state.loans.length||state.accounts.some(a=>isDebt(a))?'<p class="hint">Trả góp và thẻ tín dụng sửa ở tab Tài khoản. Chạm tên khoản khác để sửa.</p>':''}</div>
+    ${near.length?near.map(g=>`<div class="fxsub"><b>${g.t}${g.a?` <small>${dm(g.a)} – ${dm(g.b)}</small>`:''}</b><small>${left(g.list)?'Còn '+fmt(left(g.list)):g.list.length?'Đã trả hết ✓':''}</small></div>
+    ${g.list.map(i=>fixRow(i,true)).join('')||'<div class="empty">Không có khoản nào đến hạn</div>'}`).join('')
+      :outs.map(i=>fixRow(i,i.week)).join('')||'<div class="empty">Chưa có khoản nào</div>'}
+    ${ui.fix&&ui.fix.type==='expense'?fixForm('expense',ui.fix.freq):`<button class="ghost" data-act="editFixed">✏️ Thêm / sửa khoản chi cố định</button>`}
+    ${state.loans.length||state.accounts.some(a=>isDebt(a))?'<p class="hint">Trả góp và thẻ tín dụng sửa ở tab Tài khoản. Chạm tên khoản khác để sửa nhanh.</p>':''}</div>
   <div class="card"><div class="ch"><h3>Thu hằng tháng</h3><small class="muted">${ins.length?(left(ins)?'Còn chờ nhận '+fmt(left(ins)):'Đã nhận hết ✓'):''}</small></div>
     ${ins.map(i=>fixRow(i)).join('')||'<div class="empty">Chưa có khoản nào</div>'}${fixForm('income')}</div>
   ${fut?'':`<div class="card"><h3>Chi vào đâu</h3>${rows.length?rows.map(([c,v])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${v/max*100}%"></i></div></div>`).join(''):`<div class="empty">Chưa có khoản chi.</div>`}</div>
@@ -1381,6 +1367,7 @@ const ACT={
     ui.fix=null;persist();render();toast('Đã lưu')},
   delFix(){if(!confirm('Xóa khoản cố định này? Các giao dịch đã ghi vẫn giữ nguyên.'))return;state.recurring=state.recurring.filter(x=>x.id!==ui.fix.id);ui.fix=null;persist();render()},
   editSetup(){ui.draft=draftFromState();ui.view='setup';render();scrollTo(0,0)},
+  editFixed(){ACT.editSetup();ui.closedSec.delete('s-exp');render();const e=document.getElementById('s-exp');if(e)e.scrollIntoView({block:'start'})},
   cancelSetup(){ui.draft=null;ui.view='accounts';render()},
   finish(){finish()},
   sample(){sample()},
