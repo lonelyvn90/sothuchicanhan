@@ -236,6 +236,7 @@ body.calcon #app{padding-bottom:calc(370px + env(safe-area-inset-bottom))}
 .recon .rw{display:grid;grid-template-columns:1fr 125px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}.recon .rw:first-of-type{border-top:0}
 .recon .rw small{display:block;color:var(--muted)}.recon input{text-align:right;padding:7px 8px}
 .ch{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.wkh{width:100%;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.wkh h3{margin:0}.wkcat .cat small{font-weight:400}
 .fx{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
 .ch+.fx{border-top:0}
 .fx .ic{font-size:20px;width:26px;text-align:center;flex:none}
@@ -559,6 +560,7 @@ if(state&&state.tx){const fixCat=o=>{if(o.cat==='Hóa đơn')o.cat='Điện nư�
 restorePd(state);
 base=snap(state);
 let ui={view:state&&state.setup?'today':'setup',date:today(),type:'expense',cat:EXP_CATS[0],acc:null,toAcc:null,editing:null,recon:false,month:today().slice(0,7),draft:null,amtVal:'',noteVal:'',sugs:[],dueMap:{}};
+try{if(localStorage.getItem('sothuchi_wkcat')==='0')ui.wkCat=false}catch(e){}
 /* Giữ tab và vị trí cuộn khi tải lại trang (vuốt xuống để làm mới). Mở app mới hoàn toàn thì về Ghi sổ. */
 ui.open=new Set();ui.closedSec=new Set();ui.sortDir={};
 const secItems=id=>{const d=ui.draft;if(!d)return [];return id==='s-acc'?d.accounts:id==='s-loan'?d.loans:d.recurring.filter(r=>r.type===(id==='s-inc'?'income':id==='s-mv'?'transfer':'expense'))};
@@ -655,6 +657,20 @@ function quickHtml(){
   <div class="sugs">${q.map((t,i)=>`<button class="sug star ${ui.qedit?'del':''}" data-act="${ui.qedit?'delQuick':'useQuick'}" data-i="${i}">${ui.qedit?'✕':(t.type==='transfer'?'🔁':ICON[t.cat]||'📦')} ${lab(t)}</button>`).join('')}
   ${ui.qedit?'':ui.sugs.map((t,i)=>`<button class="sug" data-act="sug" data-i="${i}">${ICON[t.cat]||'📦'} ${lab(t)}</button>`).join('')}</div>`;
 }
+/* Bảng chi vào đâu trong tuần đang xem (theo dải T2–CN ở trên) */
+function weekCatHtml(D){
+  const T=today(),mon=addDays(D,-((parseD(D).getDay()+6)%7)),sun=addDays(mon,6),end=sun<T?sun:T,cur=T>=mon&&T<=sun;
+  const wt=state.tx.filter(t=>t.date>=mon&&t.date<=sun&&isSpend(t)),tot=sum(wt);
+  const prev=sum(state.tx.filter(t=>t.date>=addDays(mon,-7)&&t.date<=addDays(end,-7)&&isSpend(t)));
+  const by={};wt.forEach(t=>{const c=by[t.cat]=by[t.cat]||{v:0,n:0};c.v+=t.amount;c.n++});
+  const rows=Object.entries(by).sort((a,b)=>b[1].v-a[1].v),max=rows.length?rows[0][1].v:1;
+  const open=ui.wkCat!==false,days=Math.round((parseD(end)-parseD(mon))/864e5)+1;
+  const cmp=prev?(()=>{const d=tot-prev,p=Math.round(Math.abs(d)/prev*100);return d?`<span class="${d>0?'late':'in'}">${d>0?'▲':'▼'} ${p}%</span> so với cùng kỳ tuần trước`:'Bằng cùng kỳ tuần trước'})():'';
+  return `<div class="card wkcat"><button class="ch wkh" data-act="wkCat" aria-expanded="${open}"><h3>📊 Chi tuần ${cur?'này':dm(mon)+' – '+dm(sun)} <small class="muted">${open?'▴':'▾'}</small></h3><b class="out">−${fmt(tot)}</b></button>
+    ${open?`<p class="hint" style="margin:2px 0 6px">${dm(mon)} – ${dm(sun)}${tot?` · TB ${fmt(Math.round(tot/days))}/ngày`:''}${cmp?' · '+cmp:''}</p>
+    ${rows.length?rows.map(([c,o])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)} <small class="muted">${o.n} khoản · ${Math.round(o.v/tot*100)}%</small></span><b>${fmt(o.v)}</b></div><div class="bar"><i style="width:${o.v/max*100}%;background:var(--red)"></i></div></div>`).join('')
+      :`<div class="empty">Tuần này chưa có khoản chi.</div>`}`:''}</div>`;
+}
 const accOptions=(sel,ex)=>state.accounts.filter(a=>a.id!==ex).map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('');
 function viewToday(){
   const D=ui.date,T=today();
@@ -694,6 +710,7 @@ function viewToday(){
     return G.map(([k,t,c,s])=>{const l=txs.filter(x=>k==='other'?(x.type==='transfer'||x.type==='adjust'||x.type==='pdebt'):x.type===k);if(!l.length)return '';
       const tot=k==='other'?0:sum(k==='expense'?l.filter(isSpend):l);
       return `<div class="card tgroup g-${k}"><div class="ch"><h3>${t} <small class="muted">(${l.length})</small></h3>${k!=='other'?`<b class="${c}">${s}${fmt(tot)}</b>`:''}</div><ul class="list">${l.map(txRow).join('')}</ul></div>`}).join('')})()}
+  ${weekCatHtml(D)}
   ${ui.recon?`<div class="card recon"><h3>Đối chiếu số dư</h3><p class="hint" style="margin:0 0 6px">Nhập số dư thật nếu khác với sổ. Để trống nếu đã khớp.</p>
       ${state.accounts.map(a=>{const b=bal(a.id,D);return `<div class="rw"><div><b>${esc(a.name)}</b><small>Sổ: ${isDebt(a)?'nợ '+fmt(Math.max(0,-b)):fmt(b)}</small></div><input class="money recIn" inputmode="none" data-id="${a.id}" placeholder="${isDebt(a)?'Nợ thật':'Số dư thật'}"></div>`}).join('')}
       <div class="btnrow"><button class="outline" data-act="recon">Đóng</button><button class="primary" data-act="applyRecon">Cập nhật số dư</button></div></div>`
@@ -1392,6 +1409,7 @@ const ACT={
   payDue(el){const it=ui.dueMap[el.dataset.key];if(!it)return;const inp=document.querySelector(`[data-due="${it.key}"]`),amount=parseAmt(inp&&inp.value);if(!amount){toast('Nhập số tiền');return}
     const t={id:uid(),ts:Date.now(),date:ui.date,type:it.type,amount,cat:it.cat,acc:it.acc,note:it.name,ref:it.key};if(it.toAcc)t.toAcc=it.toAcc;usdTag(t,it);state.tx.push(t);persist();render();toast('Đã ghi: '+it.name)},
   recon(){ui.recon=!ui.recon;render()},
+  wkCat(){ui.wkCat=ui.wkCat===false;try{localStorage.setItem('sothuchi_wkcat',ui.wkCat?'1':'0')}catch(e){}render()},
   applyRecon(){let c=0;document.querySelectorAll('.recIn').forEach(inp=>{if(!inp.value.trim())return;const a=accById(inp.dataset.id),v=parseAmt(inp.value),diff=(isDebt(a)?-v:v)-bal(a.id,ui.date);if(diff){state.tx.push({id:uid(),ts:Date.now()+c,date:ui.date,type:'adjust',amount:diff,cat:null,acc:a.id,note:'Điều chỉnh số dư'});c++}});
     ui.recon=false;persist();render();toast(c?`Đã điều chỉnh ${c} tài khoản`:'Số dư đã khớp')},
   mon(el){const m=addMonths(ui.month,+el.dataset.d),max=addMonths(today().slice(0,7),12);ui.month=m>max?max:m;ui.fix=null;render()},
