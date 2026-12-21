@@ -636,7 +636,12 @@ const fixUk=i=>i.key+'|'+i.date.slice(0,7);
 function autoPaid(it,mk,used){
   if(it.week||it.key.startsWith('c:')||it.type==='transfer'&&!it.mv)return null;
   const typ=it.mv?'transfer':it.type,nm=norm(it.name);if(!nm)return null;
-  return state.tx.find(t=>!t.ref&&!t.noAuto&&!used.has(t.id)&&t.type===typ&&t.amount===it.amount&&txMk(t)===mk&&norm(t.note)===nm)||null;
+  const near=v=>it.amount&&Math.abs(v-it.amount)<=it.amount*(it.usd?0.1:0.02);
+  const nameOk=t=>{const nn=norm(t.note);return nn.length>=3&&(nn===nm||nn.includes(nm)||(nm.length>=3&&nm.includes(nn)))};
+  const c=state.tx.filter(t=>!t.ref&&!t.noAuto&&!used.has(t.id)&&t.type===typ&&txMk(t)===mk&&t.date>=state.startDate);
+  /* Ưu tiên: trùng tên + số tiền → trùng tên, số tiền gần đúng → cùng số tiền, cùng danh mục và tài khoản */
+  return c.find(t=>nameOk(t)&&t.amount===it.amount)||c.find(t=>nameOk(t)&&near(t.amount))
+    ||c.find(t=>(t.amount===it.amount||(it.usd&&near(t.amount)))&&(it.mv?t.acc===it.acc&&t.toAcc===it.toAcc:t.cat===it.cat&&t.acc===it.acc))||null;
 }
 function dueItems(mk){
   const [y,m]=mk.split('-').map(Number),dim=new Date(y,m,0).getDate();
@@ -779,7 +784,9 @@ function nearWeeks(items,mk){
   if(nm>mk)all=all.concat(dueItems(nm).filter(i=>i.type!=='income'&&!i.mv&&!(i.type==='transfer'&&all.some(x=>x.key===i.key&&!x.done))));
   const pick=(a,b)=>all.filter(i=>i.date>=a&&i.date<=b);
   const late=all.filter(i=>!i.done&&i.date<mon&&(i.date>=mk||i.date>=addDays(T,-7)));
-  return [...(late.length?[{t:'⚠️ Trễ hạn',list:late}]:[]),...[['📌 Tuần này',mon,addDays(mon,6)],['⏭️ Tuần sau',addDays(mon,7),end]].map(([t,a,b])=>({t,a,b,list:pick(a,b)}))];
+  const rest=end<mk+'-31'?pick(addDays(end,1),mk+'-31').filter(i=>i.date.slice(0,7)===mk):[];
+  return [...(late.length?[{t:'⚠️ Trễ hạn',list:late}]:[]),...[['📌 Tuần này',mon,addDays(mon,6)],['⏭️ Tuần sau',addDays(mon,7),end]].map(([t,a,b])=>({t,a,b,list:pick(a,b)})),
+    ...(rest.length?[{t:'🗓️ Còn lại trong tháng',a:rest[0].date,b:rest[rest.length-1].date,list:rest}]:[])];
 }
 function readFix(){const cur=($('#fxCur')||{}).value||'VND',a=$('#fxAmt').value,fe=$('#fxFee');
   return {name:$('#fxName').value.trim(),cur,amount:cur==='USD'?0:parseAmt(a),usd:cur==='USD'?parseDec(a):0,fee:fe?parseDec(fe.value):feeOf(ui.fix||{}),
