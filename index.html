@@ -244,6 +244,14 @@ body.calcon #app{padding-bottom:calc(370px + env(safe-area-inset-bottom))}
 .fx .am{font-weight:700;font-size:14px;white-space:nowrap}
 .fx.done .bd b,.fx.done .am{color:var(--muted)}
 .fx .pay{background:var(--accent);color:var(--on-accent);border-radius:9px;padding:7px 11px;font-weight:600;font-size:13px;flex:none}
+.want{border-top:1px solid var(--line);padding:10px 0}.want:first-of-type{border-top:0}
+.want .wh{display:flex;align-items:center;gap:10px;width:100%;text-align:left}.want .wh .bd{flex:1;min-width:0}.want .wh b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wbody{margin-top:8px}.wgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.wgrid label{margin-top:0}
+.wtbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}.wtbl th,.wtbl td{padding:6px 3px;text-align:right;border-top:1px solid var(--line)}.wtbl th{font-size:11.5px;color:var(--muted);font-weight:600;border-top:0}.wtbl td:first-child,.wtbl th:first-child{text-align:left;color:var(--muted)}
+.wverd{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.wverd>div{background:var(--bg);border-radius:10px;padding:8px;font-size:13px}.wverd b{display:block;font-size:13.5px;margin-bottom:2px}
+.wcut{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.wcut .bd{flex:1;min-width:0}.wcut small{display:block;color:var(--muted)}
+.wstep{display:flex;align-items:center;gap:2px}.wstep button{width:30px;height:30px;border-radius:8px;background:var(--bg);font-weight:700}.wstep span{width:40px;text-align:center;font-weight:700;font-size:13.5px}
+.xmadd{align-self:flex-start;font-size:12px;color:var(--accent);padding:3px 0;font-weight:600}
 .fx .lnk{flex:none;width:32px;height:32px;border-radius:9px;font-size:15px;opacity:.75}.fx .lnk:active{background:var(--accent-soft)}
 .fx .pay.pre{background:transparent;color:var(--accent);border:1px solid var(--accent)}
 .fx .okb{color:var(--green);font-weight:600;font-size:12.5px;padding:7px 2px;flex:none;white-space:nowrap}
@@ -405,7 +413,7 @@ function load(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):nul
 /* Ghi nhận thay đổi để gộp dữ liệu giữa các máy:
    - giao dịch sửa: t.mt = lúc sửa; giao dịch xóa: state.deleted[id] = lúc xóa
    - tài khoản, khoản hằng tháng, mẫu ghi nhanh…: state.cfgAt = lúc sửa gần nhất */
-const CFG_KEYS=['setup','startDate','accounts','loans','recurring','quick','fuel','fuelDate','food','cars','carSearch','pdebts','accSort','closed'];
+const CFG_KEYS=['setup','startDate','accounts','loans','recurring','quick','fuel','fuelDate','food','cars','carSearch','pdebts','accSort','closed','wants'];
 const cfgOf=s=>JSON.stringify(CFG_KEYS.map(k=>s[k]===undefined?null:s[k]));
 const snap=s=>s&&s.tx?{cfg:cfgOf(s),tx:new Map(s.tx.map(t=>[t.id,JSON.stringify(t)])),pd:new Map((s.pdebts||[]).map(p=>[p.id,JSON.stringify(p)]))}:null;
 let base=null;
@@ -645,7 +653,7 @@ function dueItems(mk){
     if(mv.mv&&r.from&&at(r.day)<r.from)continue;
     out.push({key:'r:'+r.id,name:r.name,amount:recAmount(r),date:at(r.day),acc:r.acc,type:r.type,cat:r.cat,usd:isUsd(r)?r.usd:0,usdNote:isUsd(r)?usdNote(r):'',...mv})}
   const cm=today().slice(0,7),ahead=(()=>{const [a,b]=cm.split('-').map(Number),[c,e]=mk.split('-').map(Number);return (c-a)*12+(e-b)})();
-  for(const l of state.loans){const key='l:'+l.id;
+  for(const l of state.loans){const key='l:'+l.id;if(l.start&&mk<l.start)continue;
     /* Tháng sau: chỉ hiện nếu còn đủ kỳ tới tháng đó */
     if(ahead>0){const paidCur=state.tx.some(t=>t.ref===key&&txMk(t)===cm);if(ahead+(paidCur?0:1)>loanLeft(l))continue}
     if(loanLeft(l)>0||paid(key))out.push({key,name:'Trả góp '+l.name,amount:l.amount,date:at(l.day),acc:l.acc,type:'expense',cat:'Trả góp'})}
@@ -1073,6 +1081,63 @@ function adviceHtml(f){
     <ol class="advl">${steps.map(([t,d])=>`<li><b>${t}</b><div>${d}</div></li>`).join('')}</ol>
     <p class="hint">Tính từ số liệu bạn đã ghi, chỉ để tham khảo.</p></div>`;
 }
+/* ---------- Cần mua: phân tích tài chính trước/sau khi mua một món lớn ---------- */
+function finBase(){
+  const f=forecast(30),T=today(),from=addDays(T,-90);
+  const cash=state.accounts.filter(a=>!isDebt(a)).reduce((s,a)=>s+bal(a.id),0),card=state.accounts.filter(isDebt).reduce((s,a)=>s+Math.max(0,-bal(a.id)),0);
+  const loanM=state.loans.filter(l=>loanLeft(l)>0).reduce((s,l)=>s+l.amount,0);
+  const recInc=state.recurring.filter(r=>r.type==='income').reduce((s,r)=>s+recMonthly(r),0),recExp=state.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+recMonthly(r),0);
+  const income=Math.round(recInc+(f.vInc||0)*30),vExpM=Math.round(f.vExp*30),surplus=income-recExp-loanM-vExpM,need=Math.max(1,f.monthlyNeed);
+  const nd=Math.max(1,Math.min(90,daysBetween(state.startDate>from?state.startDate:from,T)));
+  const byc={};state.tx.filter(t=>!t.ref&&isSpend(t)&&t.date>=from&&t.date<T).forEach(t=>byc[t.cat]=(byc[t.cat]||0)+t.amount);
+  const cats=Object.entries(byc).map(([c,v])=>[c,Math.round(v/nd*30)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  return {liq:cash-card,income,surplus,need,cats,loanM};
+}
+function wantCalc(w,B){
+  const price=w.price||0,pct=Math.min(100,Math.max(0,w.pct==null?30:w.pct)),n=Math.max(1,w.n||12),r=Math.max(0,w.r||0);
+  const down=Math.round(price*pct/100/1000)*1000,P=price-down,mon=Math.round((P/n+P*r/100)/1000)*1000,intr=Math.max(0,mon*n-P);
+  const margin=Math.round(B.income*0.1),gap=Math.max(0,mon+margin-B.surplus);
+  const auto=()=>{const tot=B.cats.reduce((s,x)=>s+x[1],0),p=tot?Math.min(30,Math.ceil(gap/tot*20)*5):0,o={};B.cats.forEach(([c])=>o[c]=p);return o};
+  const cuts=w.cuts||auto(),save=B.cats.reduce((s,[c,v])=>s+Math.round(v*(cuts[c]||0)/100),0);
+  const A={liq:B.liq-price,sur:B.surplus,em:(B.liq-price)/B.need},I={liq:B.liq-down,sur:B.surplus-mon,em:(B.liq-down)/(B.need+mon)};
+  const reserve=3*B.need,mSave=s=>B.liq-price>=reserve?0:s>0?Math.ceil((price+reserve-B.liq)/s):Infinity,mBuy=s=>B.liq>=price?0:s>0?Math.ceil((price-B.liq)/s):Infinity;
+  return {price,pct,n,r,down,P,mon,intr,margin,gap,cuts,auto:!w.cuts,save,A,I,mSaveNow:mSave(B.surplus),mSaveCut:mSave(B.surplus+save),mBuyNow:mBuy(B.surplus),mBuyCut:mBuy(B.surplus+save)};
+}
+function verdict(x){return x.liq<0?['⛔','Chưa đủ tiền','red']:x.sur<0?['⚠️','Mỗi tháng bị âm','orange']:x.em<1?['⚠️','Quỹ dự phòng quá mỏng','orange']:x.em<3?['🙂','Được, nhưng dự phòng dưới 3 tháng','amber']:['✅','An toàn','green']}
+function wantsHtml(){
+  const ws=state.wants||[],B=finBase(),cm=today().slice(0,7),f=ui.wantForm;
+  const mT=m=>m===Infinity?'chưa dành dụm được (đang âm)':m===0?'ngay bây giờ':m>60?'hơn 5 năm':m+' tháng (khoảng '+mLabel(addMonths(cm,m)).replace('Tháng ','T')+')';
+  const form=f?`<div class="fxform"><b>${f.id?'Sửa món':'Món cần mua'}</b>
+    <div class="grid2" style="margin-top:6px"><input id="wName" placeholder="VD: Xe máy, laptop" value="${esc(f.name||'')}"><input id="wPrice" class="money" inputmode="none" placeholder="Giá" value="${f.price?fmtN(f.price):''}"></div>
+    <div class="btnrow"><button class="outline" data-act="wantCancel" style="flex:0 0 80px">Hủy</button><button class="primary" data-act="wantSave">Lưu</button></div>
+    <p class="hint">Có thể lấy món và giá từ bảng giá xe máy, điện thoại ở tab Thị trường (nút 🛒 Cần mua).</p></div>`:'';
+  const item=w=>{const open=ui.wantSel===w.id;
+    const head=`<button class="wh" data-act="wantSel" data-id="${w.id}"><div class="aic">🛒</div><div class="bd"><b>${esc(w.name)}</b><small class="muted">${fmt(w.price)}</small></div><span class="muted">${open?'▴':'▾'}</span></button>`;
+    if(!open)return `<div class="want">${head}</div>`;
+    const c=wantCalc(w,B),vA=verdict(c.A),vI=verdict(c.I),inp=(k,v,ph,mode)=>`<input data-want="${k}" data-id="${w.id}" value="${v}" placeholder="${ph}" inputmode="${mode||'decimal'}">`;
+    const sgn=v=>`<b class="${v<0?'out':''}">${fmtK(v)}</b>`;
+    return `<div class="want">${head}<div class="wbody">
+      <div class="wgrid"><label>Trả trước (%)${inp('pct',c.pct,'30')}</label><label>Số tháng góp${inp('n',c.n,'12','numeric')}</label><label>Lãi %/tháng${inp('r',String(c.r).replace('.',','),'0')}</label></div>
+      <label>Trả từ tài khoản<select data-want="acc" data-id="${w.id}">${accOptions(w.acc||(state.accounts.find(a=>!isDebt(a))||{}).id)}</select></label>
+      <table class="wtbl"><tr><th></th><th>Hiện tại</th><th>Trả 1 lần</th><th>Trả góp</th></tr>
+        <tr><td>Tiền đang có</td><td>${sgn(B.liq)}</td><td>${sgn(c.A.liq)}</td><td>${sgn(c.I.liq)}</td></tr>
+        <tr><td>Dư mỗi tháng</td><td>${sgn(B.surplus)}</td><td>${sgn(c.A.sur)}</td><td>${sgn(c.I.sur)}</td></tr>
+        <tr><td>Dự phòng</td><td><b>${(B.liq/B.need).toFixed(1)} th</b></td><td><b>${Math.max(0,c.A.em).toFixed(1)} th</b></td><td><b>${Math.max(0,c.I.em).toFixed(1)} th</b></td></tr></table>
+      <div class="wverd"><div><b style="color:var(--${vA[2]})">${vA[0]} Trả 1 lần: ${vA[1]}</b>${c.A.liq<0?`Thiếu ${fmt(-c.A.liq)}. Dành dụm đủ sau ${mT(c.mBuyNow)}.`:`Còn lại ${fmt(c.A.liq)}.`}${c.mSaveNow>0?` Để mua mà vẫn giữ 3 tháng dự phòng: ${mT(c.mSaveNow)}.`:''}</div>
+        <div><b style="color:var(--${vI[2]})">${vI[0]} Trả góp: ${vI[1]}</b>Trả trước ${fmt(c.down)}, góp <span style="font-weight:700">${fmt(c.mon)}</span>/tháng × ${c.n} tháng, trả xong ${mLabel(addMonths(cm,c.n))}. ${c.intr?`Tiền lãi ${fmt(c.intr)} (tổng ${fmt(c.down+c.mon*c.n)}).`:'Không mất lãi.'}</div></div>
+      <div class="dh" style="display:flex;justify-content:space-between;margin-top:12px;font-size:12.5px;color:var(--muted);font-weight:700"><span>✂️ CẦN GIẢM Ở ĐÂU</span>${c.auto?'':`<button class="link" data-act="wantCutReset" data-id="${w.id}" style="padding:0">↺ Theo gợi ý</button>`}</div>
+      <p class="hint" style="margin:2px 0 4px">${c.gap?`Để trả góp mà vẫn để dành được 10% thu nhập (${fmtK(c.margin)}), mỗi tháng cần dư thêm <b class="out">${fmt(c.gap)}</b>.`:`Trả góp vẫn để dành được ≥10% thu nhập. Giảm thêm chi để mua sớm hơn hoặc dư dả hơn.`} Mức chi trung bình 3 tháng gần đây:</p>
+      ${B.cats.length?B.cats.map(([k,v])=>{const p=c.cuts[k]||0;return `<div class="wcut"><div class="bd">${ICON[k]||'📦'} ${esc(k)}<small>${fmtK(v)}/tháng${p?` → bớt ${fmtK(Math.round(v*p/100))}`:''}</small></div><div class="wstep"><button data-act="wantCut" data-id="${w.id}" data-k="${esc(k)}" data-d="-5" aria-label="Giảm">−</button><span>${p}%</span><button data-act="wantCut" data-id="${w.id}" data-k="${esc(k)}" data-d="5" aria-label="Tăng">+</button></div></div>`}).join('')
+        :'<div class="empty">Chưa đủ dữ liệu chi tiêu để gợi ý.</div>'}
+      ${c.save?`<div class="kv" style="margin-top:6px"><span>Tiết kiệm được mỗi tháng</span><b class="in">+${fmt(c.save)}</b></div>
+        <div class="kv"><span>Dư mỗi tháng khi trả góp</span><b class="${c.I.sur+c.save<0?'out':'in'}">${fmt(c.I.sur+c.save)}</b></div>
+        <div class="kv"><span>Trả 1 lần, giữ 3 tháng dự phòng</span><b>${c.mSaveCut===0?'ngay':c.mSaveCut===Infinity?'—':c.mSaveCut>60?'hơn 5 năm':c.mSaveCut+' tháng'}${c.mSaveNow!==c.mSaveCut&&c.mSaveNow!==Infinity?` <small class="muted">(thay vì ${c.mSaveNow>60?'hơn 5 năm':c.mSaveNow})</small>`:''}</b></div>`:''}
+      <div class="btnrow" style="margin-top:10px"><button class="outline" data-act="wantBuy" data-id="${w.id}" data-m="one">✓ Đã mua, trả hết</button><button class="outline" data-act="wantBuy" data-id="${w.id}" data-m="loan">✓ Đã mua, trả góp</button></div>
+      <div class="btnrow"><button class="link" data-act="wantEdit" data-id="${w.id}">✏️ Sửa tên, giá</button><button class="link late" data-act="wantDel" data-id="${w.id}">Xóa</button></div>
+      <p class="hint">Lãi tính kiểu lãi phẳng (cách các cửa hàng trả góp hay dùng): lãi mỗi tháng = % × số tiền góp ban đầu. Dự phòng = số tháng chi tiêu tiền đang có đủ trang trải.</p></div></div>`};
+  return `<div class="card"><div class="ch"><h3>🛒 Cần mua</h3>${f?'':`<button class="link" data-act="wantNew" style="padding:0">＋ Thêm món</button>`}</div>
+    ${ws.length?ws.map(item).join(''):f?'':'<div class="empty">Thêm món lớn định mua để xem tài chính trước và sau khi mua, trả góp bao lâu xong, cần giảm chi ở đâu.</div>'}${form}</div>`;
+}
 function viewForecast(){
   const days=ui.fh||30,f=forecast(days),h=health(f),L=FH[days];
   const tips=[];
@@ -1094,6 +1159,7 @@ function viewForecast(){
     ${f.tot.loan?row('Trả góp',f.tot.loan,-1):''}
     ${row(`Sinh hoạt (~${fmtK(f.vExp)}/ngày)`,f.tot.vExp,-1)}
     <div class="kv"><span><b>Dự kiến còn</b></span><b>${fmt(f.liq)}</b></div></div>
+  ${wantsHtml()}
   ${adviceHtml(f)}
   ${tips.length?`<div class="card"><h3>💡 Gợi ý</h3>${tips.map(t=>`<p class="tipp">${t}</p>`).join('')}</div>`:''}
   <p class="hint">Dựa trên chi tiêu trung bình ${f.nd} ngày gần nhất (không tính khoản cố định) và các khoản hằng tháng đã cài. Ghi sổ càng đều, dự báo càng sát.</p>`;
@@ -1180,6 +1246,7 @@ function xemayHtml(){
       <a class="xmimg" ${it.link?`href="${esc(it.link)}" target="_blank" rel="noopener"`:''}><img loading="lazy" src="${esc(it.img)}" alt="${esc(it.name)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></a>
       <b class="xmn">${esc(it.name)}</b><small class="muted">${esc(it.cat||'')}</small>
       <div class="xmp">${vs.length>1?'<small>từ</small> ':''}${fmt(it.price)}</div>
+      <button class="xmadd" data-act="wantAdd" data-n="${esc(it.name)}" data-p="${it.price}">🛒 Cần mua</button>
       ${vs.length?`<button class="xmv" data-act="xmOpen" data-k="${br+i}">${open?'Thu gọn ▴':vs.length>1?vs.length+' phiên bản ▾':'Màu & phiên bản ▾'}</button>`:''}
       ${open?`<div class="xmvars">${vs.map(v=>`<div class="xmvar"><span><b>${esc(v.name)}</b><small>${esc(v.colors)}</small></span><b>${fmt(v.price)}</b></div>`).join('')}</div>`:''}</div>`};
   return `<div class="card xmcard"><h3>🏍️ Bảng giá xe máy mới</h3>
@@ -1206,6 +1273,7 @@ function dtHtml(){
       <a class="xmimg" href="${esc(it.link)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(it.img)}" alt="${esc(it.name)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"></a>
       <b class="xmn">${esc(it.name)}</b><small class="muted">${esc(one||bn(it.brand))}</small>
       <div class="xmp">${vs.length>1?'<small>từ</small> ':''}${fmt(it.price)}</div>
+      <button class="xmadd" data-act="wantAdd" data-n="${esc(it.name)}" data-p="${it.price}">🛒 Cần mua</button>
       ${vs.length>1?`<button class="xmv" data-act="dtOpen" data-k="${esc(k)}">${open?'Thu gọn ▴':vs.length+' phiên bản ▾'}</button>`:''}
       ${open?`<div class="xmvars">${vs.map(v=>`<div class="xmvar"><span><b>${esc(v.name||'Bản tiêu chuẩn')}</b><small>${esc(v.colors)}</small></span><b>${fmt(v.price)}</b></div>`).join('')}</div>`:''}</div>`};
   const n=(k,s)=>(dt[k]||{items:[]}).items.filter(i=>!s||i.seg===s).length;
@@ -1343,7 +1411,7 @@ function finish(){
   const ids=new Set(accounts.map(a=>a.id)),first=(accounts.find(a=>!isDebt(a))||accounts[0]).id,fix=id=>ids.has(id)?id:first;
   accounts.forEach(a=>{if(isDebt(a))a.payFrom=a.payFrom!==a.id&&ids.has(a.payFrom)?a.payFrom:first});
   const old=state&&state.setup?state:null,paidOf=id=>old?old.tx.filter(t=>t.ref==='l:'+id).length:0;
-  const loans=d.loans.filter(l=>l.name.trim()&&l.amount>0&&l.remaining>0).map(l=>({id:l.id,name:l.name.trim(),amount:l.amount,interest:Math.min(l.interest||0,l.amount),day:l.day||1,remaining:l.remaining+paidOf(l.id),acc:fix(l.acc)}));
+  const loans=d.loans.filter(l=>l.name.trim()&&l.amount>0&&l.remaining>0).map(l=>({id:l.id,name:l.name.trim(),amount:l.amount,interest:Math.min(l.interest||0,l.amount),day:l.day||1,remaining:l.remaining+paidOf(l.id),acc:fix(l.acc),...(((state&&state.loans)||[]).find(o=>o.id===l.id&&o.start)?{start:state.loans.find(o=>o.id===l.id).start}:{})}));
   const badMv=d.recurring.find(r=>r.type==='transfer'&&r.name.trim()&&r.amount>0&&(!ids.has(r.acc)||!ids.has(r.toAcc)||r.acc===r.toAcc));
   if(badMv){toast('"'+badMv.name.trim()+'": chọn hai tài khoản khác nhau');ui.open.add(badMv.id);ui.closedSec.delete('s-mv');render();return false}
   const recurring=d.recurring.filter(r=>r.name.trim()&&(r.cur==='USD'?r.usd>0:r.amount>0)).map(r=>{const o={...r,name:r.name.trim(),day:r.day||1,acc:fix(r.acc),cat:r.type==='transfer'?null:r.cat||(r.type==='income'?'Thu khác':CAT_GUESS(r.name))};
@@ -1406,6 +1474,24 @@ const ACT={
   asNav(el){ui.accSheet.off=Math.min(0,ui.accSheet.off+(+el.dataset.d));renderSheet()},
   asClose(){ui.accSheet=null;ui.linkFix=null;renderSheet()},
   asNoop(){},
+  wantNew(){ui.wantForm={};render()},
+  wantCancel(){ui.wantForm=null;render()},
+  wantEdit(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(w){ui.wantForm={id:w.id,name:w.name,price:w.price};render()}},
+  wantSave(){const name=$('#wName').value.trim(),price=parseAmt($('#wPrice').value);if(!name||!price){toast('Nhập tên và giá');return}
+    state.wants=state.wants||[];const f=ui.wantForm;if(f.id){const w=state.wants.find(x=>x.id===f.id);if(w)Object.assign(w,{name,price})}else{const id=uid();state.wants.push({id,name,price});ui.wantSel=id}
+    ui.wantForm=null;persist();render()},
+  wantAdd(el){state.wants=state.wants||[];const id=uid();state.wants.push({id,name:el.dataset.n,price:+el.dataset.p});ui.wantSel=id;persist();toast('Đã thêm vào Cần mua (tab Dự báo)')},
+  wantSel(el){ui.wantSel=ui.wantSel===el.dataset.id?null:el.dataset.id;render()},
+  wantCut(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const c=wantCalc(w,finBase()),cuts=Object.assign({},c.cuts),k=el.dataset.k;
+    cuts[k]=Math.min(100,Math.max(0,(cuts[k]||0)+(+el.dataset.d)));w.cuts=cuts;persist();render()},
+  wantCutReset(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(w){delete w.cuts;persist();render()}},
+  wantDel(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w||!confirm('Xóa "'+w.name+'" khỏi danh sách cần mua?'))return;state.wants=state.wants.filter(x=>x!==w);persist();render()},
+  wantBuy(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const c=wantCalc(w,finBase()),T=today(),loan=el.dataset.m==='loan';
+    const acc=w.acc||(state.accounts.find(a=>!isDebt(a))||{}).id;if(!acc){toast('Chưa có tài khoản để trả');return}
+    if(!confirm(loan?`Ghi đã mua "${w.name}" trả góp?\n• Trả trước ${fmt(c.down)} hôm nay từ ${accName(acc)}\n• Tạo khoản trả góp ${fmt(c.mon)}/tháng × ${c.n} tháng, bắt đầu từ tháng sau`:`Ghi đã mua "${w.name}", trả hết ${fmt(c.price)} hôm nay từ ${accName(acc)}?`))return;
+    const amt=loan?c.down:c.price;if(amt)state.tx.push({id:uid(),ts:Date.now(),date:T,type:'expense',amount:amt,cat:'Mua sắm',acc,note:w.name+(loan?' (trả trước)':'')});
+    if(loan)state.loans.push({id:uid(),name:w.name,amount:c.mon,interest:Math.round(c.P*c.r/100/1000)*1000,remaining:c.n,day:Math.min(28,+T.slice(8)),acc,start:addMonths(T.slice(0,7),1)});
+    state.wants=state.wants.filter(x=>x!==w);ui.wantSel=null;persist();render();toast(loan?'Đã tạo khoản trả góp '+w.name:'Đã ghi: '+w.name)},
   linkFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;ui.linkFix=i;ui.accSheet=null;renderSheet()},
   linkTx(el){const i=ui.linkFix,t=state.tx.find(x=>x.id===el.dataset.id);if(!i||!t)return;const im=i.date.slice(0,7);
     t.ref=i.key;t.linked=true;delete t.noAuto;if(!i.week&&t.date.slice(0,7)!==im)t.for=im;else delete t.for;
@@ -1611,6 +1697,9 @@ document.addEventListener('change',e=>{
   const el=e.target;
   if(el.id==='accSel'){ui.acc=el.value;render();return}
   if(el.id==='toSel'){ui.toAcc=el.value;return}
+  if(el.dataset.want){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const k=el.dataset.want;
+    if(k==='acc')w.acc=el.value;else if(k==='n')w.n=Math.min(120,Math.max(1,parseInt(el.value)||12));else{const v=parseDec(el.value);w[k]=k==='pct'?Math.min(100,v):Math.min(10,v)}
+    delete w.cuts;persist();render();return}
   if(el.dataset.st){const a=accById(el.dataset.st);if(!a)return;const mk=today().slice(0,7),v=parseAmt(el.value);a.stmt=Object.assign({},a.stmt);
     if(v)a.stmt[mk]=v;else delete a.stmt[mk];persist();render();toast(v?'Đã lưu số phải thanh toán tháng này':'Đã xóa số sao kê');return}
   if(el.dataset.bb){const s=bbOf(),k=el.dataset.bb,cy=new Date().getFullYear();let v=el.value;
