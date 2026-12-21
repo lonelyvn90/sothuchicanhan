@@ -536,9 +536,10 @@ function syncHtml(){
     <div class="btnrow"><button class="outline" data-act="disconnectSync" style="flex:0 0 auto">Ngắt kết nối</button><button class="primary" data-act="syncBtn" ${syncing?'disabled':''}>☁️ Đồng bộ ngay</button></div></div>`;
 }
 /* Hộp hỏi xác nhận và thanh hoàn tác */
-let dlgFn=null,dlgBack=null,undoTx=null,snackT;
-function askDlg(title,msg,fn){dlgFn=fn;dlgBack=document.activeElement;$('#dlgT').textContent=title;$('#dlgM').textContent=msg;$('#dlg').hidden=false;$('#dlg [data-act=dlgNo]').focus()}
-function closeDlg(){dlgFn=null;$('#dlg').hidden=true;if(dlgBack&&dlgBack.isConnected&&dlgBack!==document.body)dlgBack.focus({preventScroll:true});dlgBack=null}
+let dlgFn=null,dlgNoFn=null,dlgBack=null,undoTx=null,snackT;
+function askDlg(title,msg,fn,o){o=o||{};dlgFn=fn;dlgNoFn=o.noFn||null;dlgBack=document.activeElement;$('#dlgT').textContent=title;$('#dlgM').textContent=msg;
+  const y=$('#dlg [data-act=dlgYes]'),n=$('#dlg [data-act=dlgNo]');y.textContent=o.yes||'Xóa';n.textContent=o.no||'Hủy';y.classList.toggle('dgo',!o.plain);$('#dlg').hidden=false;$('#dlg [data-act=dlgNo]').focus()}
+function closeDlg(){dlgFn=null;dlgNoFn=null;$('#dlg').hidden=true;if(dlgBack&&dlgBack.isConnected&&dlgBack!==document.body)dlgBack.focus({preventScroll:true});dlgBack=null}
 function showSnack(m){$('#snack span').textContent=m;$('#snack').hidden=false;clearTimeout(snackT);snackT=setTimeout(hideSnack,8000)}
 function hideSnack(){clearTimeout(snackT);undoTx=null;$('#snack').hidden=true}
 $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeDlg()});
@@ -583,6 +584,10 @@ if(state&&state.tx){const fixCat=o=>{if(o.cat==='Hóa đơn')o.cat='Điện nư�
 restorePd(state);
 base=snap(state);
 function fixPrepay(){if(!state||!state.tx)return;let n=0;
+  for(const t of state.tx){if(!t.for||!t.ref||!t.ref.startsWith('r:')||t.ref.includes('@')||(t.ts||0)>=1797838000000)continue;
+    const mk=t.date.slice(0,7),r=state.recurring.find(x=>'r:'+x.id===t.ref);if(!r||t.for!==addMonths(mk,1))continue;
+    const [y,m]=mk.split('-').map(Number),due=mk+'-'+String(Math.min(r.day||1,new Date(y,m,0).getDate())).padStart(2,'0');
+    if(due>=t.date&&!state.tx.some(x=>x!==t&&x.ref===t.ref&&txMk(x)===mk)){delete t.for;n++}}
   const byKey={};state.tx.forEach(t=>{if(t.ref&&t.ref.startsWith('r:')&&!t.ref.includes('@'))(byKey[t.ref]=byKey[t.ref]||[]).push(t)});
   for(const list of Object.values(byKey)){list.sort((a,b)=>(a.ts||0)-(b.ts||0));
     for(const t of list){if(t.for||(t.ts||0)<1797465600000)continue;const mk=txMk(t),nx=addMonths(mk,1);
@@ -1583,7 +1588,7 @@ const ACT={
     askDlg('Xóa giao dịch này?',(tx.note||tx.cat||'Chuyển tiền')+' · '+fmt(tx.amount)+'\nNgày '+dmy(tx.date)+(tx.acc?' · '+accName(tx.acc):''),()=>{
       const t=state&&state.tx.find(x=>x.id===id);if(!t)return;state.tx=state.tx.filter(x=>x.id!==id);if(ui.editing===id){ui.editing=null;clearForm()}persist();render();
       undoTx=t;showSnack('Đã xóa '+(t.note||t.cat||'Chuyển tiền')+' '+fmt(t.amount))})},
-  dlgNo(){closeDlg()},
+  dlgNo(){const f=dlgNoFn;closeDlg();if(f)f()},
   dlgYes(){const f=dlgFn;closeDlg();if(f)f()},
   /* Trả lại với mã mới: mã cũ có thể đã được đánh dấu xóa trên máy khác */
   undoDel(){const t=undoTx;hideSnack();if(!t||!state||!state.tx)return;
@@ -1596,10 +1601,15 @@ const ACT={
   applyRecon(){let c=0;document.querySelectorAll('.recIn').forEach(inp=>{if(!inp.value.trim())return;const a=accById(inp.dataset.id),v=parseAmt(inp.value),diff=(isDebt(a)?-v:v)-bal(a.id,ui.date);if(diff){state.tx.push({id:uid(),ts:Date.now()+c,date:ui.date,type:'adjust',amount:diff,cat:null,acc:a.id,note:'Điều chỉnh số dư'});c++}});
     ui.recon=false;persist();render();toast(c?`Đã điều chỉnh ${c} tài khoản`:'Số dư đã khớp')},
   mon(el){const m=addMonths(ui.month,+el.dataset.d),max=addMonths(today().slice(0,7),12);ui.month=m>max?max:m;ui.fix=null;render()},
-  payFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;const v=prompt((i.type==='income'?'Số tiền nhận: ':i.mv?'Số tiền chuyển: ':'Số tiền trả: ')+i.name+(i.week?' (tuần '+dm(i.date)+')':'')+(i.usd?'\n'+i.usdNote+'\nSửa theo số tiền thực bị trừ nếu khác:':''),fmtN(i.amount));if(v===null)return;const amount=parseAmt(v);if(!amount){toast('Số tiền không hợp lệ');return}
+  payFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;const cm=today().slice(0,7),im=i.date.slice(0,7);
+    /* Bấm Trả trước cho tháng sau trong khi khoản cùng tên của tháng này chưa trả: hỏi trả cho tháng nào */
+    const cur=im>cm&&!i.week?dueItems(cm).find(x=>x.key===i.key&&!x.done):null;
+    if(cur)return askDlg('Trả cho tháng nào?',`Khoản "${i.name}" của ${mLabel(cm)} (hạn ${dm(cur.date)}) chưa trả.`,()=>ACT.payFixDo(cur),{yes:'Trả cho '+mLabel(cm),no:'Trả trước '+mLabel(im),noFn:()=>ACT.payFixDo(i),plain:true});
+    ACT.payFixDo(i)},
+  payFixDo(i){const v=prompt((i.type==='income'?'Số tiền nhận: ':i.mv?'Số tiền chuyển: ':'Số tiền trả: ')+i.name+(i.week?' (tuần '+dm(i.date)+')':'')+(i.usd?'\n'+i.usdNote+'\nSửa theo số tiền thực bị trừ nếu khác:':''),fmtN(i.amount));if(v===null)return;const amount=parseAmt(v);if(!amount){toast('Số tiền không hợp lệ');return}
     const T=today(),im=i.date.slice(0,7),pre=im>T.slice(0,7);if(pre&&!canPrepay(i))return;
     /* Trả trước cho tháng sau: ghi ngày hôm nay (tiền ra ngay), đánh dấu là khoản của tháng sau */
-    const t={id:uid(),ts:Date.now(),date:pre||ui.month===T.slice(0,7)?T:i.date,type:i.type,amount,cat:i.cat,acc:i.acc,note:i.name,ref:i.key};if(pre)t.for=im;if(i.toAcc)t.toAcc=i.toAcc;usdTag(t,i);state.tx.push(t);persist();render();toast((pre?'Đã trả trước cho '+mLabel(im)+': ':'Đã ghi: ')+i.name)},
+    const t={id:uid(),ts:Date.now(),date:pre||im===T.slice(0,7)?T:i.date,type:i.type,amount,cat:i.cat,acc:i.acc,note:i.name,ref:i.key};if(pre)t.for=im;if(i.toAcc)t.toAcc=i.toAcc;usdTag(t,i);state.tx.push(t);persist();render();toast((pre?'Đã trả trước cho '+mLabel(im)+': ':'Đã ghi: ')+i.name)},
   undoFix(el){const i=ui.fixMap[el.dataset.key];if(!i||!i.done)return;
     if(i.auto||i.done.linked){if(!confirm('Bỏ gắn "'+i.name+'" với giao dịch "'+(i.done.note||i.done.cat)+'" ngày '+dm(i.done.date)+'? Giao dịch vẫn giữ nguyên.'))return;const t=state.tx.find(x=>x.id===i.done.id);if(t){if(i.auto)t.noAuto=true;else{delete t.ref;delete t.for;delete t.linked}}persist();render();return}if(!confirm('Bỏ đánh dấu "'+i.name+(i.week?' '+dm(i.date):'')+'"? Giao dịch đã ghi sẽ bị xóa.'))return;state.tx=state.tx.filter(t=>t.id!==i.done.id);persist();render()},
   addFix(el){const t=el.dataset.type;ui.fix={id:null,type:t,freq:el.dataset.freq||undefined,wd:new Date().getDay(),name:'',amount:0,day:1,acc:state.accounts[0]&&state.accounts[0].id,cat:t==='income'?INC_CATS[0]:'Khác'};render()},
