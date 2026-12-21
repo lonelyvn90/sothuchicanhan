@@ -249,6 +249,7 @@ body.calcon #app{padding-bottom:calc(370px + env(safe-area-inset-bottom))}
 .wbody{margin-top:8px}.wgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.wgrid label{margin-top:0}
 .wtbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}.wtbl th,.wtbl td{padding:6px 3px;text-align:right;border-top:1px solid var(--line)}.wtbl th{font-size:11.5px;color:var(--muted);font-weight:600;border-top:0}.wtbl td:first-child,.wtbl th:first-child{text-align:left;color:var(--muted)}
 .wverd{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.wverd>div{background:var(--bg);border-radius:10px;padding:8px;font-size:13px}.wverd b{display:block;font-size:13.5px;margin-bottom:2px}
+.wunit{display:inline-flex;margin-left:2px;border:1px solid var(--line);border-radius:7px;overflow:hidden;vertical-align:middle}.wunit button{padding:0 6px;line-height:16px;font-size:11.5px;font-weight:700;color:var(--muted)}.wunit button.on{background:var(--accent);color:var(--on-accent)}.wlai{font-size:12.5px;color:var(--muted)}.wlai input{margin-top:3px}.wlai small{display:block;font-size:11px;margin-top:2px}
 .wcut{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.wcut .bd{flex:1;min-width:0}.wcut small{display:block;color:var(--muted)}
 .wstep{display:flex;align-items:center;gap:2px}.wstep button{width:30px;height:30px;border-radius:8px;background:var(--bg);font-weight:700}.wstep span{width:40px;text-align:center;font-weight:700;font-size:13.5px}
 .xmadd{align-self:flex-start;font-size:12px;color:var(--accent);padding:3px 0;font-weight:600}
@@ -1107,13 +1108,14 @@ function finBase(){
 }
 function wantCalc(w,B){
   const price=w.price||0,pct=Math.min(100,Math.max(0,w.pct==null?30:w.pct)),n=Math.max(1,w.n||12),r=Math.max(0,w.r||0);
-  const down=Math.round(price*pct/100/1000)*1000,P=price-down,mon=Math.round((P/n+P*r/100)/1000)*1000,intr=Math.max(0,mon*n-P);
+  const down=Math.round(price*pct/100/1000)*1000,P=price-down,vnd=w.rMode==='vnd',intMon=vnd?Math.max(0,w.rv||0):Math.round(P*r/100),rp=vnd?(P?intMon/P*100:0):r;
+  const mon=Math.round((P/n+intMon)/1000)*1000,intr=Math.max(0,mon*n-P);
   const margin=Math.round(B.income*0.1),gap=Math.max(0,mon+margin-B.surplus);
   const auto=()=>{const tot=B.cats.reduce((s,x)=>s+x[1],0),p=tot?Math.min(30,Math.ceil(gap/tot*20)*5):0,o={};B.cats.forEach(([c])=>o[c]=p);return o};
   const cuts=w.cuts||auto(),save=B.cats.reduce((s,[c,v])=>s+Math.round(v*(cuts[c]||0)/100),0);
   const A={liq:B.liq-price,sur:B.surplus,em:(B.liq-price)/B.need},I={liq:B.liq-down,sur:B.surplus-mon,em:(B.liq-down)/(B.need+mon)};
   const reserve=3*B.need,mSave=s=>B.liq-price>=reserve?0:s>0?Math.ceil((price+reserve-B.liq)/s):Infinity,mBuy=s=>B.liq>=price?0:s>0?Math.ceil((price-B.liq)/s):Infinity;
-  return {price,pct,n,r,down,P,mon,intr,margin,gap,cuts,auto:!w.cuts,save,A,I,mSaveNow:mSave(B.surplus),mSaveCut:mSave(B.surplus+save),mBuyNow:mBuy(B.surplus),mBuyCut:mBuy(B.surplus+save)};
+  return {price,pct,n,r:rp,vnd,intMon,down,P,mon,intr,margin,gap,cuts,auto:!w.cuts,save,A,I,mSaveNow:mSave(B.surplus),mSaveCut:mSave(B.surplus+save),mBuyNow:mBuy(B.surplus),mBuyCut:mBuy(B.surplus+save)};
 }
 function verdict(x){return x.liq<0?['⛔','Chưa đủ tiền','red']:x.sur<0?['⚠️','Mỗi tháng bị âm','orange']:x.em<1?['⚠️','Quỹ dự phòng quá mỏng','orange']:x.em<3?['🙂','Được, nhưng dự phòng dưới 3 tháng','amber']:['✅','An toàn','green']}
 function wantsHtml(){
@@ -1129,7 +1131,7 @@ function wantsHtml(){
     const c=wantCalc(w,B),vA=verdict(c.A),vI=verdict(c.I),inp=(k,v,ph,mode)=>`<input data-want="${k}" data-id="${w.id}" value="${v}" placeholder="${ph}" inputmode="${mode||'decimal'}">`;
     const sgn=v=>`<b class="${v<0?'out':''}">${fmtK(v)}</b>`;
     return `<div class="want">${head}<div class="wbody">
-      <div class="wgrid"><label>Trả trước (%)${inp('pct',c.pct,'30')}</label><label>Số tháng góp${inp('n',c.n,'12','numeric')}</label><label>Lãi %/tháng${inp('r',String(c.r).replace('.',','),'0')}</label></div>
+      <div class="wgrid"><label>Trả trước (%)${inp('pct',c.pct,'30')}</label><label>Số tháng góp${inp('n',c.n,'12','numeric')}</label><div class="wlai"><span style="white-space:nowrap">Lãi <span class="wunit"><button class="${c.vnd?'':'on'}" data-act="wantRMode" data-id="${w.id}" data-v="pct">%</button><button class="${c.vnd?'on':''}" data-act="wantRMode" data-id="${w.id}" data-v="vnd">đ</button></span></span>${c.vnd?`<input class="money" data-want="rv" data-id="${w.id}" value="${c.intMon?fmtN(c.intMon):''}" placeholder="0" inputmode="none">`:inp('r',String(+c.r.toFixed(2)).replace('.',','),'0')}<small class="muted">${c.vnd?`≈ ${String(+c.r.toFixed(2)).replace('.',',')}%/tháng`:`= ${fmt(c.intMon)}/tháng`}</small></div></div>
       <label>Trả từ tài khoản<select data-want="acc" data-id="${w.id}">${accOptions(w.acc||(state.accounts.find(a=>!isDebt(a))||{}).id)}</select></label>
       <table class="wtbl"><tr><th></th><th>Hiện tại</th><th>Trả 1 lần</th><th>Trả góp</th></tr>
         <tr><td>Tiền đang có</td><td>${sgn(B.liq)}</td><td>${sgn(c.A.liq)}</td><td>${sgn(c.I.liq)}</td></tr>
@@ -1146,7 +1148,7 @@ function wantsHtml(){
         <div class="kv"><span>Trả 1 lần, giữ 3 tháng dự phòng</span><b>${c.mSaveCut===0?'ngay':c.mSaveCut===Infinity?'—':c.mSaveCut>60?'hơn 5 năm':c.mSaveCut+' tháng'}${c.mSaveNow!==c.mSaveCut&&c.mSaveNow!==Infinity?` <small class="muted">(thay vì ${c.mSaveNow>60?'hơn 5 năm':c.mSaveNow})</small>`:''}</b></div>`:''}
       <div class="btnrow" style="margin-top:10px"><button class="outline" data-act="wantBuy" data-id="${w.id}" data-m="one">✓ Đã mua, trả hết</button><button class="outline" data-act="wantBuy" data-id="${w.id}" data-m="loan">✓ Đã mua, trả góp</button></div>
       <div class="btnrow"><button class="link" data-act="wantEdit" data-id="${w.id}">✏️ Sửa tên, giá</button><button class="link late" data-act="wantDel" data-id="${w.id}">Xóa</button></div>
-      <p class="hint">Lãi tính kiểu lãi phẳng (cách các cửa hàng trả góp hay dùng): lãi mỗi tháng = % × số tiền góp ban đầu. Dự phòng = số tháng chi tiêu tiền đang có đủ trang trải.</p></div></div>`};
+      <p class="hint">Lãi tính kiểu lãi phẳng (cách các cửa hàng trả góp hay dùng): lãi mỗi tháng = % × số tiền góp ban đầu. Nếu chỉ biết tiền lãi mỗi tháng, chọn <b>đ</b> và nhập số tiền. Dự phòng = số tháng chi tiêu tiền đang có đủ trang trải.</p></div></div>`};
   return `<div class="card"><div class="ch"><h3>🛒 Cần mua</h3>${f?'':`<button class="link" data-act="wantNew" style="padding:0">＋ Thêm món</button>`}</div>
     ${ws.length?ws.map(item).join(''):f?'':'<div class="empty">Thêm món lớn định mua để xem tài chính trước và sau khi mua, trả góp bao lâu xong, cần giảm chi ở đâu.</div>'}${form}</div>`;
 }
@@ -1493,6 +1495,8 @@ const ACT={
     state.wants=state.wants||[];const f=ui.wantForm;if(f.id){const w=state.wants.find(x=>x.id===f.id);if(w)Object.assign(w,{name,price})}else{const id=uid();state.wants.push({id,name,price});ui.wantSel=id}
     ui.wantForm=null;persist();render()},
   wantAdd(el){state.wants=state.wants||[];const id=uid();state.wants.push({id,name:el.dataset.n,price:+el.dataset.p});ui.wantSel=id;persist();toast('Đã thêm vào Cần mua (tab Dự báo)')},
+  wantRMode(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const v=el.dataset.v;if((w.rMode||'pct')===v)return;
+    const c=wantCalc(w,finBase());if(v==='vnd'){w.rMode='vnd';w.rv=c.intMon}else{w.rMode='pct';w.r=c.P?Math.round(c.intMon/c.P*10000)/100:0}delete w.cuts;persist();render()},
   wantSel(el){ui.wantSel=ui.wantSel===el.dataset.id?null:el.dataset.id;render()},
   wantCut(el){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const c=wantCalc(w,finBase()),cuts=Object.assign({},c.cuts),k=el.dataset.k;
     cuts[k]=Math.min(100,Math.max(0,(cuts[k]||0)+(+el.dataset.d)));w.cuts=cuts;persist();render()},
@@ -1502,7 +1506,7 @@ const ACT={
     const acc=w.acc||(state.accounts.find(a=>!isDebt(a))||{}).id;if(!acc){toast('Chưa có tài khoản để trả');return}
     if(!confirm(loan?`Ghi đã mua "${w.name}" trả góp?\n• Trả trước ${fmt(c.down)} hôm nay từ ${accName(acc)}\n• Tạo khoản trả góp ${fmt(c.mon)}/tháng × ${c.n} tháng, bắt đầu từ tháng sau`:`Ghi đã mua "${w.name}", trả hết ${fmt(c.price)} hôm nay từ ${accName(acc)}?`))return;
     const amt=loan?c.down:c.price;if(amt)state.tx.push({id:uid(),ts:Date.now(),date:T,type:'expense',amount:amt,cat:'Mua sắm',acc,note:w.name+(loan?' (trả trước)':'')});
-    if(loan)state.loans.push({id:uid(),name:w.name,amount:c.mon,interest:Math.round(c.P*c.r/100/1000)*1000,remaining:c.n,day:Math.min(28,+T.slice(8)),acc,start:addMonths(T.slice(0,7),1)});
+    if(loan)state.loans.push({id:uid(),name:w.name,amount:c.mon,interest:Math.round(c.intMon/1000)*1000,remaining:c.n,day:Math.min(28,+T.slice(8)),acc,start:addMonths(T.slice(0,7),1)});
     state.wants=state.wants.filter(x=>x!==w);ui.wantSel=null;persist();render();toast(loan?'Đã tạo khoản trả góp '+w.name:'Đã ghi: '+w.name)},
   linkFix(el){const i=ui.fixMap[el.dataset.key];if(!i)return;ui.linkFix=i;ui.accSheet=null;renderSheet()},
   linkTx(el){const i=ui.linkFix,t=state.tx.find(x=>x.id===el.dataset.id);if(!i||!t)return;const im=i.date.slice(0,7);
@@ -1715,7 +1719,7 @@ document.addEventListener('change',e=>{
   if(el.id==='accSel'){ui.acc=el.value;render();return}
   if(el.id==='toSel'){ui.toAcc=el.value;return}
   if(el.dataset.want){const w=(state.wants||[]).find(x=>x.id===el.dataset.id);if(!w)return;const k=el.dataset.want;
-    if(k==='acc')w.acc=el.value;else if(k==='n')w.n=Math.min(120,Math.max(1,parseInt(el.value)||12));else{const v=parseDec(el.value);w[k]=k==='pct'?Math.min(100,v):Math.min(10,v)}
+    if(k==='acc')w.acc=el.value;else if(k==='rv')w.rv=parseAmt(el.value)||0;else if(k==='n')w.n=Math.min(120,Math.max(1,parseInt(el.value)||12));else{const v=parseDec(el.value);w[k]=k==='pct'?Math.min(100,v):Math.min(10,v)}
     delete w.cuts;persist();render();return}
   if(el.dataset.st){const a=accById(el.dataset.st);if(!a)return;const mk=today().slice(0,7),v=parseAmt(el.value);a.stmt=Object.assign({},a.stmt);
     if(v)a.stmt[mk]=v;else delete a.stmt[mk];persist();render();toast(v?'Đã lưu số phải thanh toán tháng này':'Đã xóa số sao kê');return}
