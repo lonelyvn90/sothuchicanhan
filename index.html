@@ -354,6 +354,8 @@ const BRANDS=[
  ['LAZLATER','LazPayLater (Lazada)','#0f146d','paylater','LAZ'],['FUNDIIN','Fundiin','#f05a28','paylater','Fun'],['KREDIVO','Kredivo','#ff6b00','paylater','Kre'],
  ['HOMEPL','Home PayLater','#e11b22','paylater','Home'],['ATOME','Atome','#1b1b1b','paylater','Atom'],['MUADEE','Muadee (HDBank)','#e0161d','paylater','Mua']];
 const isDebt=a=>!!a&&(a.type==='credit'||a.type==='paylater');
+/* Ví trả sau không tính lãi theo %, chỉ có phí trả góp do người dùng tự nhập theo thông báo của ví */
+const rateOf=a=>a&&a.type!=='paylater'?(+a.rate||0):0,feeWord=a=>a&&a.type==='paylater'?'Phí trả góp':'Lãi/phí';
 /* Lãi/phí thẻ & trả sau chỉ để theo dõi: không cộng vào tổng chi, biểu đồ, dự báo (vẫn tính vào dư nợ thẻ để khớp sao kê) */
 const isSpend=t=>t.type==='expense'&&t.cat!=='Lãi & phí';
 const BRAND={};BRANDS.forEach(([c,n,col,t,s])=>BRAND[c]={c,n,col,t,s:s||c});
@@ -585,7 +587,11 @@ let state=load();
 if(state&&state.tx){const fixCat=o=>{if(o.cat==='Hóa đơn')o.cat='Điện nước'};state.tx.forEach(fixCat);(state.recurring||[]).forEach(fixCat)}
 restorePd(state);
 base=snap(state);
-function fixPrepay(){if(!state||!state.tx)return;let n=0;
+function fixPaylater(){if(!state||!state.accounts)return;let ch=0;
+  for(const a of state.accounts){if(a.type!=='paylater')continue;if(a.rate){a.rate=0;ch++}
+    for(const t of state.tx)if(t.acc===a.id&&t.cat==='Lãi & phí'&&/^Lãi\/phí /.test(t.note||'')){t.note='Phí trả góp '+t.note.slice(8);ch++}}
+  if(ch)persist()}
+function fixPrepay(){fixPaylater();if(!state||!state.tx)return;let n=0;
   for(const t of state.tx){if(!t.for||!t.ref||!t.ref.startsWith('r:')||t.ref.includes('@')||(t.ts||0)>=1797838000000)continue;
     const mk=t.date.slice(0,7),r=state.recurring.find(x=>'r:'+x.id===t.ref);if(!r||t.for!==addMonths(mk,1))continue;
     const [y,m]=mk.split('-').map(Number),due=mk+'-'+String(Math.min(r.day||1,new Date(y,m,0).getDate())).padStart(2,'0');
@@ -855,7 +861,7 @@ function viewMonth(){
 function interestCard(mk){
   const m=interestIn(mk),y=interestIn(mk.slice(0,4)),all=interestIn('');
   const rows=Object.entries(all.by).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]:1;
-  const owe=state.accounts.filter(isDebt).reduce((s,a)=>s+Math.max(0,-bal(a.id))*(a.rate||0)/100,0);
+  const owe=state.accounts.filter(isDebt).reduce((s,a)=>s+Math.max(0,-bal(a.id))*rateOf(a)/100,0);
   const loanLeftInt=state.loans.reduce((s,l)=>s+(l.interest||0)*loanLeft(l),0);
   return `<div class="card"><h3>💸 Tiền lãi & phí đã trả</h3>
     <div class="stats3"><div><small>${mLabel(mk)}</small><b class="out">${fmt(m.total)}</b></div><div><small>Năm ${mk.slice(0,4)}</small><b class="out">${fmt(y.total)}</b></div><div><small>Từ khi ghi sổ</small><b class="out">${fmt(all.total)}</b></div></div>
@@ -893,12 +899,12 @@ function viewAccounts(){
   const debts=state.accounts.filter(a=>isDebt(a)).map(a=>{const v=Math.max(0,-bal(a.id)),it=dueOf('c:'+a.id),mi=monthInt[a.name]||0,ai=allInt[a.name]||0;
       if(it&&!it.done)dueSum+=it.amount;
       return {ic:accIcon(a),name:a.name,lim:a.limit||0,v,acc:a,
-      sub:[ACC_TYPES[a.type],a.limit?`còn hạn mức <b class="${a.limit-v<a.limit*0.2?'late':''}">${fmtK(a.limit-v)}</b>/${fmtK(a.limit)}`:'',a.rate?`lãi ${String(a.rate).replace('.',',')}%/tháng`:''].filter(Boolean).join(' · '),
+      sub:[ACC_TYPES[a.type],a.limit?`còn hạn mức <b class="${a.limit-v<a.limit*0.2?'late':''}">${fmtK(a.limit-v)}</b>/${fmtK(a.limit)}`:'',rateOf(a)?`lãi ${String(a.rate).replace('.',',')}%/tháng`:''].filter(Boolean).join(' · '),
       extra:`<div class="dbox"><label class="stline"><span>🧾 Sao kê tháng ${+mk.slice(5)} phải thanh toán</span><input class="money" inputmode="none" data-st="${a.id}" value="${(a.stmt||{})[mk]?fmtN(a.stmt[mk]):''}" placeholder="Nhập số tiền"></label>        ${!a.dueDay?'<div class="dline muted">Đặt ngày đến hạn trả (nút ✏️) để app nhắc đúng hạn.</div>':''}
         ${it?dueLine(it)+(it.done&&v&&a.dueDay?`<div class="dline">📅 Kỳ sau phải trả <b>${fmt(v)}</b> · hạn ${String(a.dueDay).padStart(2,'0')}/${addMonths(mk,1).slice(5)}</div>`:''):v?`<div class="dline">${a.dueDay?'':'Chưa đặt ngày đến hạn trả · '}Dư nợ ${fmt(v)}</div>`:'<div class="dline ok">✓ Không còn dư nợ</div>'}
-        <div class="dline">💸 Lãi/phí tháng này: <b class="${mi?'out':''}">${fmt(mi)}</b>${ai>mi?` · tổng đã trả ${fmtK(ai)}`:''}</div>
-        ${a.rate&&v&&!(it&&it.done)?`<div class="dline muted">Nếu không trả hết, lãi tháng sau ≈ <b class="late">${fmt(Math.round(v*a.rate/100))}</b></div>`:''}
-        <div class="drow">${v||(it&&!it.done)?`<button class="mini" data-act="payDebt" data-key="c:${a.id}">Thanh toán</button>`:''}<button class="mini" data-act="addInterest" data-id="${a.id}">＋ Ghi lãi/phí</button></div></div>`}})
+        <div class="dline">💸 ${feeWord(a)} tháng này: <b class="${mi?'out':''}">${fmt(mi)}</b>${ai>mi?` · tổng đã trả ${fmtK(ai)}`:''}</div>
+        ${rateOf(a)&&v&&!(it&&it.done)?`<div class="dline muted">Nếu không trả hết, lãi tháng sau ≈ <b class="late">${fmt(Math.round(v*rateOf(a)/100))}</b></div>`:''}
+        <div class="drow">${v||(it&&!it.done)?`<button class="mini" data-act="payDebt" data-key="c:${a.id}">Thanh toán</button>`:''}<button class="mini" data-act="addInterest" data-id="${a.id}">＋ Ghi ${feeWord(a).toLowerCase()}</button></div></div>`}})
     .concat(state.loans.map(l=>{const n=loanLeft(l),it=dueOf('l:'+l.id);if(it&&!it.done)dueSum+=it.amount;
       return {ic:loanIcon(l.name),name:l.name,v:n*l.amount,sub:`Trả góp · còn ${n} kỳ × ${fmtK(l.amount)}${l.interest?` · còn phải trả lãi ${fmtK(l.interest*n)}`:''}`,
       extra:it?`<div class="dbox">${dueLine(it)}${l.interest?`<div class="dline">💸 Lãi trong kỳ này: <b>${fmt(l.interest)}</b></div>`:''}${!it.done?`<div class="drow"><button class="mini" data-act="payDebt" data-key="l:${l.id}">Trả kỳ này</button></div>`:''}</div>`:''}}));
@@ -1059,7 +1065,7 @@ function lineChart(pts){
 function adviceHtml(f){
   const T=today(),from=addDays(T,-30);
   const cash=state.accounts.filter(a=>!isDebt(a)).reduce((s,a)=>s+bal(a.id),0);
-  const cards=state.accounts.filter(isDebt).map(a=>({a,v:Math.max(0,-bal(a.id)),rate:+a.rate||0})).filter(x=>x.v>0).sort((x,y)=>y.rate-x.rate||y.v-x.v);
+  const cards=state.accounts.filter(isDebt).map(a=>({a,v:Math.max(0,-bal(a.id)),rate:rateOf(a)})).filter(x=>x.v>0).sort((x,y)=>y.rate-x.rate||y.v-x.v);
   const loans=state.loans.map(l=>({l,left:loanLeft(l)})).filter(x=>x.left>0);
   const pdB=pdebtsOf().filter(p=>p.dir!=='lend'&&p.due&&pdLeft(p)>0).sort((a,b)=>a.due<b.due?-1:1);
   const pdL=pdebtsOf().filter(p=>p.dir==='lend'&&pdLeft(p)>0);
@@ -1400,7 +1406,7 @@ function viewSetup(){
     <div class="grid2">${L('Tên hiển thị',f('accounts',i,'name',a.name,'VD: Vietcombank'))}${L(isDebt(a)?'Dư nợ hiện tại':'Số dư hiện tại',f('accounts',i,'opening',a.opening?fmtN(a.opening):'','0','money'))}</div>
     ${isDebt(a)?`<div class="esub">${a.type==='credit'?'Thông tin thẻ tín dụng':'Thông tin trả sau'}</div>
       <div class="grid2">${L('Hạn mức',f('accounts',i,'limit',a.limit?fmtN(a.limit):'','VD: 30.000.000','money'))}${L('Ngày đến hạn trả',f('accounts',i,'dueDay',a.dueDay||'','1-31','num'))}</div>
-      <div class="grid2">${L('Lãi/phí (%/tháng)',f('accounts',i,'rate',a.rate?String(a.rate).replace('.',','):'','VD: 2,5','dec'))}${L('Trả nợ từ',`<select data-sec="accounts" data-i="${i}" data-f="payFrom">${ao(a.payFrom)}</select>`)}</div>`:''}`)).join('');
+      <div class="grid2">${a.type==='paylater'?`<div class="hint" style="align-self:end;margin:0">Phí trả góp: tự ghi theo thông báo của ví (nút ＋ Ghi phí trả góp)</div>`:L('Lãi/phí (%/tháng)',f('accounts',i,'rate',a.rate?String(a.rate).replace('.',','):'','VD: 2,5','dec'))}${L('Trả nợ từ',`<select data-sec="accounts" data-i="${i}" data-f="payFrom">${ao(a.payFrom)}</select>`)}</div>`:''}`)).join('');
   const loans=d.loans.map((l,i)=>card(l.id,head('loans',i,i+1,l.name||'Khoản trả góp mới',[l.amount?fmt(l.amount)+'/kỳ':'',l.remaining?`còn ${l.remaining} kỳ`:''].filter(Boolean).join(' · '),l.id),`
     <div class="grid2">${L('Tên khoản',f('loans',i,'name',l.name,'VD: Điện thoại'))}${L('Tiền mỗi kỳ',f('loans',i,'amount',l.amount?fmtN(l.amount):'','0','money'))}</div>
     <div class="grid2">${L('Còn bao nhiêu kỳ',f('loans',i,'remaining',l.remaining||'','VD: 7','num'))}${L('Ngày trả hằng tháng',f('loans',i,'day',l.day,'1-31','num'))}</div>
@@ -1420,7 +1426,7 @@ function viewSetup(){
 const CAT_GUESS=n=>/google|apple|icloud|a\.?i|chatgpt|claude|youtube|netflix|spotify/i.test(n)?'Đăng ký số':/nhà/i.test(n)?'Thuê nhà':/vợ/i.test(n)?'Vợ':/con|học|sữa/i.test(n)?'Con cái':/điện|nước|net|wifi|gas/i.test(n)?'Điện nước':/mua|shopee|lazada|tiki|siêu thị/i.test(n)?'Mua sắm':/ăn|chợ/i.test(n)?'Ăn uống':'Khác';
 function finish(){
   const d=ui.draft;
-  const accounts=d.accounts.filter(a=>a.name.trim()).map(a=>({id:a.id,name:a.name.trim(),type:a.type,brand:a.brand||'',opening:isDebt(a)?-(a.opening||0):(a.opening||0),limit:isDebt(a)?(a.limit||0):0,rate:isDebt(a)?(+a.rate||0):0,stmt:isDebt(a)&&a.stmt?a.stmt:undefined,dueDay:a.dueDay||0,payFrom:a.payFrom}));
+  const accounts=d.accounts.filter(a=>a.name.trim()).map(a=>({id:a.id,name:a.name.trim(),type:a.type,brand:a.brand||'',opening:isDebt(a)?-(a.opening||0):(a.opening||0),limit:isDebt(a)?(a.limit||0):0,rate:a.type==='credit'?(+a.rate||0):0,stmt:isDebt(a)&&a.stmt?a.stmt:undefined,dueDay:a.dueDay||0,payFrom:a.payFrom}));
   if(!accounts.length){toast('Cần ít nhất 1 tài khoản');return false}
   const ids=new Set(accounts.map(a=>a.id)),first=(accounts.find(a=>!isDebt(a))||accounts[0]).id,fix=id=>ids.has(id)?id:first;
   accounts.forEach(a=>{if(isDebt(a))a.payFrom=a.payFrom!==a.id&&ids.has(a.payFrom)?a.payFrom:first});
@@ -1561,9 +1567,9 @@ const ACT={
     const v=prompt(name+' — số tiền thanh toán (từ '+accName(acc)+'):',fmtN(amount));if(v===null)return;const amt=parseAmt(v);if(!amt){toast('Số tiền không hợp lệ');return}
     const t={id:uid(),ts:Date.now(),date:T,type,amount:amt,cat,acc,note:name};if(type==='transfer')t.toAcc=toAcc;if(it)t.ref=it.key;
     state.tx.push(t);persist();render();toast('Đã ghi: '+name+' '+fmt(amt))},
-  addInterest(el){const a=accById(el.dataset.id);if(!a)return;const est=Math.round(Math.max(0,-bal(a.id))*(a.rate||0)/100/1000)*1000;
-    ui.view='today';ui.date=today();ui.type='expense';ui.cat='Lãi & phí';ui.more=false;ui.acc=a.id;ui.editing=null;ui.amtVal=est?fmtN(est):'';ui.noteVal='Lãi/phí '+a.name;
-    render();scrollTo(0,0);const i=$('#amt');i.focus();i.select();toast(est?'Đã điền lãi ước tính, sửa theo sao kê rồi bấm Thêm':'Nhập tiền lãi/phí theo sao kê rồi bấm Thêm')},
+  addInterest(el){const a=accById(el.dataset.id);if(!a)return;const est=Math.round(Math.max(0,-bal(a.id))*rateOf(a)/100/1000)*1000;
+    ui.view='today';ui.date=today();ui.type='expense';ui.cat='Lãi & phí';ui.more=false;ui.acc=a.id;ui.editing=null;ui.amtVal=est?fmtN(est):'';ui.noteVal=feeWord(a)+' '+a.name;
+    render();scrollTo(0,0);const i=$('#amt');i.focus();i.select();toast(est?'Đã điền lãi ước tính, sửa theo sao kê rồi bấm Thêm':a.type==='paylater'?'Nhập phí trả góp theo thông báo của ví rồi bấm Thêm':'Nhập tiền lãi/phí theo sao kê rồi bấm Thêm')},
   mode(el){theme.m=el.dataset.v;saveTheme();applyTheme();render()},
   theme(el){theme.p=el.dataset.v;saveTheme();applyTheme();render();toast('Giao diện: '+THEMES[theme.p].n)},
   fh(el){ui.fh=+el.dataset.v;render()},
