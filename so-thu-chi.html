@@ -713,7 +713,7 @@ function txRow(t){
   const pd=t.type==='pdebt';
   const ic=t.type==='transfer'?'🔁':t.type==='adjust'?'⚖️':pd?'🤝':(ICON[t.cat]||'📦');
   const title=t.note||(t.type==='transfer'?'Chuyển tiền':t.type==='adjust'?'Điều chỉnh số dư':pd?'Vay nợ cá nhân':t.cat);
-  const sub=t.type==='transfer'?esc(accName(t.acc))+' → '+esc(accName(t.toAcc)):pd&&!t.acc?'Không qua tài khoản':esc(accName(t.acc))+(pd?' · không tính thu/chi':'')+(isOnce(t)?' · 🎁 một lần':'');
+  const sub=t.type==='transfer'?esc(accName(t.acc))+' → '+esc(accName(t.toAcc)):pd&&!t.acc?'Không qua tài khoản':esc(accName(t.acc))+(pd?' · không tính thu/chi':'')+(isOnce(t)?' · ⚡ một lần':'');
   const cls=t.type==='income'?'in':t.type==='expense'?'out':'mv';
   const amt=t.type==='income'||(pd&&t.flow==='in')?'+'+fmt(t.amount):t.type==='expense'||pd?'−'+fmt(t.amount):t.type==='adjust'&&t.amount>0?'+'+fmt(t.amount):fmt(t.amount);
   return `<li class="tx ${ui.editing===t.id?'editing':''}" ${t.type!=='adjust'&&!pd?`data-act="edit" data-id="${t.id}"`:''}><div class="ic">${ic}</div><div class="bd"><b>${esc(title)}</b><small>${sub}</small></div><div class="am ${cls}">${amt}</div><button class="del" data-act="del" data-id="${t.id}" aria-label="Xóa">✕</button></li>`;
@@ -743,7 +743,7 @@ function quickHtml(){
 /* Chạm vào một danh mục trong "Chi vào đâu" để xem các khoản chi bên trong */
 function catItems(scope,c,list){if(ui.catOpen!==scope+'|'+c)return '';
   const l=list.filter(t=>t.cat===c).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
-  return `<div class="citems" data-act="asNoop">${l.map(t=>`<div class="ci" data-act="txQuick" data-id="${t.id}" role="button" aria-label="Sửa khoản này"><span class="cd">${dm(t.date)}</span><span class="cn">${esc(t.note||t.cat)}<small>${esc(accName(t.acc))}${isOnce(t)?' · 🎁':''}</small></span><b>${fmt(t.amount)}</b><span class="ced">✏️</span></div>`).join('')}</div>`}
+  return `<div class="citems" data-act="asNoop">${l.map(t=>`<div class="ci" data-act="txQuick" data-id="${t.id}" role="button" aria-label="Sửa khoản này"><span class="cd">${dm(t.date)}</span><span class="cn">${esc(t.note||t.cat)}<small>${esc(accName(t.acc))}${isOnce(t)?' · ⚡':''}</small></span><b>${fmt(t.amount)}</b><span class="ced">✏️</span></div>`).join('')}</div>`}
 const catAttr=(scope,c)=>`data-act="catOpen" data-k="${esc(scope+'|'+c)}" role="button" aria-expanded="${ui.catOpen===scope+'|'+c}"`;
 const catChev=(scope,c)=>`<small class="muted cchev">${ui.catOpen===scope+'|'+c?'▴':'▾'}</small>`;
 /* Bảng chi vào đâu trong tuần đang xem (theo dải T2–CN ở trên) */
@@ -790,7 +790,7 @@ function viewToday(){
     ${ui.type!=='transfer'?chipsHtml():''}
     <div class="grid2 fline">${ui.type==='transfer'?`<label>Từ<select id="accSel">${accOptions(ui.acc)}</select></label><label>Đến<select id="toSel">${accOptions(ui.toAcc,ui.acc)}</select></label>`
       :`<label>${ui.type==='income'?'Nhận vào':'Trả bằng'}<select id="accSel">${accOptions(ui.acc)}</select></label><label>Ghi chú<input id="note" placeholder="Không bắt buộc" autocomplete="off"></label>`}</div>
-    ${ui.type==='expense'?`<label class="oncechk"><input type="checkbox" id="onceChk" ${(ui.once!=null?ui.once:onceCats().includes(ui.cat))?'checked':''}> 🎁 Khoản một lần <small class="muted">(không tính vào sinh hoạt/ngày)</small></label>`:''}
+    ${ui.type==='expense'?`<label class="oncechk"><input type="checkbox" id="onceChk" ${(ui.once!=null?ui.once:onceCats().includes(ui.cat))?'checked':''}> ⚡ Khoản một lần <small class="muted">(không tính vào sinh hoạt/ngày)</small></label>`:''}
     ${ui.type==='transfer'?`<input id="note" class="fnote" placeholder="Ghi chú (không bắt buộc)" autocomplete="off" aria-label="Ghi chú">`:''}
     ${(()=>{const a=accById(ui.acc);if(ui.type==='transfer'||!isDebt(a)||!a.limit)return '';const left=a.limit+bal(a.id);return `<p class="hint" style="margin-top:4px">Còn hạn mức <b class="${left<a.limit*0.2?'late':''}">${fmt(left)}</b> / ${fmt(a.limit)}</p>`})()}
     <div class="btnrow">${ui.editing?`<button class="outline" data-act="cancelEdit" style="flex:0 0 90px">Hủy</button><button class="primary msave" data-act="save">Cập nhật</button>`:`<button class="outline" data-act="saveQuick" style="flex:0 0 50px" title="Lưu thành mẫu ghi nhanh" aria-label="Lưu thành mẫu ghi nhanh">☆</button><button class="primary msave" data-act="save">＋ ${M[4]}</button>`}</div>
@@ -1017,7 +1017,7 @@ function txEditHtml(){
     <div class="chips">${cats.map(c=>`<button class="chip ${q.cat===c?'on':''}" data-act="qeCat" data-c="${esc(c)}"><span>${ICON[c]||'📦'}</span>${esc(c)}</button>`).join('')}</div>
     <div class="grid2"><label>Ghi chú<input id="qeNote" value="${esc(t.note||'')}" placeholder="Không bắt buộc" autocomplete="off"></label><label>Ngày<input id="qeDate" type="date" value="${t.date}" max="${today()}"></label></div>
     <label>Trả bằng<select id="qeAcc">${accOptions(t.acc)}</select></label>
-    <label class="oncechk"><input type="checkbox" id="qeOnce" ${once?'checked':''}> 🎁 Khoản một lần <small class="muted">(không tính vào sinh hoạt/ngày)</small></label>
+    <label class="oncechk"><input type="checkbox" id="qeOnce" ${once?'checked':''}> ⚡ Khoản một lần <small class="muted">(không tính vào sinh hoạt/ngày)</small></label>
     <div class="btnrow" style="margin-top:12px"><button class="outline late" data-act="qeDel" style="flex:0 0 80px">Xóa</button><button class="primary" data-act="qeSave">Lưu</button></div></div>`;
 }
 function linkSheetHtml(){
@@ -1241,7 +1241,7 @@ function viewForecast(){
     ${row('Chi cố định',f.tot.fix,-1)}
     ${f.tot.loan?row('Trả góp',f.tot.loan,-1):''}
     ${row(`Sinh hoạt (~${fmtK(f.vExp)}/ngày)`,f.tot.vExp,-1)}
-    ${f.oneOff?`<p class="hint" style="margin:0 0 4px">🎁 Chi một lần ${f.nd} ngày qua: <b>${fmt(f.oneOff)}</b> (${f.onceN} khoản). Không tính vào sinh hoạt/ngày. Chọn danh mục một lần ở Cài đặt.</p>`:''}
+    ${f.oneOff?`<p class="hint" style="margin:0 0 4px">⚡ Chi một lần ${f.nd} ngày qua: <b>${fmt(f.oneOff)}</b> (${f.onceN} khoản). Không tính vào sinh hoạt/ngày. Chọn danh mục một lần ở Cài đặt.</p>`:''}
     <div class="kv"><span><b>Dự kiến còn</b></span><b>${fmt(f.liq)}</b></div></div>
   ${wantsHtml()}
   ${adviceHtml(f)}
@@ -1262,7 +1262,7 @@ function viewSettings(){
         ${lock?'<small class="muted">cố định</small>':`<button class="mini" data-act="catEdit" data-k="${k}" data-n="${esc(n)}" aria-label="Sửa">✏️</button><button class="mini" data-act="catHide" data-k="${k}" data-n="${esc(n)}">${hid?'Hiện':'Ẩn'}</button>${cus?`<button class="mini late" data-act="catDel" data-k="${k}" data-n="${esc(n)}">Xóa</button>`:''}`}</div>`}).join('')}
       <div class="btnrow"><button class="outline" data-act="catNew" data-k="${k}">＋ Tạo danh mục ${inc?'thu':'chi'}</button></div>
       <p class="hint">Danh mục chỉ dùng để phân loại, không làm thay đổi tổng thu chi. Danh mục mới nằm trong mục "${inc?'Thu khác':'Khác'} ▾" khi ghi sổ. Mục ẩn không hiện khi ghi sổ nhưng các khoản cũ vẫn giữ nguyên.</p>`})()}</div>
-  <div class="sect">📊 SINH HOẠT/NGÀY TRONG DỰ BÁO</div><div class="card"><p class="hint" style="margin:0 0 6px">Các danh mục được chọn tính là <b>khoản một lần</b>, không tính vào mức sinh hoạt/ngày. Khi ghi sổ vẫn bật/tắt được cho từng khoản bằng ô 🎁.</p>
+  <div class="sect">📊 SINH HOẠT/NGÀY TRONG DỰ BÁO</div><div class="card"><p class="hint" style="margin:0 0 6px">Các danh mục được chọn tính là <b>khoản một lần</b>, không tính vào mức sinh hoạt/ngày. Khi ghi sổ vẫn bật/tắt được cho từng khoản bằng ô ⚡.</p>
     <div class="chips">${allCats(false).filter(c=>c!=='Trả góp'&&c!=='Lãi & phí').map(c=>`<button class="chip ${onceCats().includes(c)?'on':''}" data-act="onceCat" data-c="${esc(c)}"><span>${ICON[c]||'📦'}</span>${esc(c)}</button>`).join('')}</div></div>
   <div class="sect">💾 SAO LƯU & KHÔI PHỤC</div><div class="card">
     <div>${lb?`Lần sao lưu gần nhất: <b>${dmy(lb)}</b>${ago>7?` <span class="late">(${ago} ngày trước)</span>`:''}`:'<span class="late">Chưa sao lưu lần nào.</span>'}</div>
