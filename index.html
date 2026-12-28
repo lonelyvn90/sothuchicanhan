@@ -50,6 +50,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .amt{display:flex;align-items:center;gap:6px;margin:12px 0 6px}
 .amt input{font-size:30px;font-weight:700;text-align:right;padding:8px 12px;background:transparent;border:0;border-bottom:2px solid var(--line);border-radius:0}
 .amt input:focus{border-color:var(--accent)}.amt span{font-size:22px;color:var(--muted);font-weight:600}
+.cat[data-act=catOpen]{cursor:pointer}.cchev{font-size:11px}
+.citems{margin:6px 0 2px;padding:2px 10px;background:var(--bg);border-radius:10px;cursor:default}.ci{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.ci:first-child{border-top:0}.ci .cd{color:var(--muted);font-size:12px;width:38px;flex:none}.ci .cn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ci .cn small{display:block;color:var(--muted);font-size:11.5px}.ci b{flex:none;font-size:13px}
 .oncechk{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--text)}.oncechk input{width:16px;height:16px;margin:0;accent-color:var(--accent)}.oncechk small{font-size:11.5px}
 .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 4px}
 .chip{border:1px solid var(--line);border-radius:12px;padding:8px 2px;font-size:12.5px;background:var(--card);display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -722,6 +724,12 @@ function quickHtml(){
   <div class="sugs">${q.map((t,i)=>`<button class="sug star ${ui.qedit?'del':''}" data-act="${ui.qedit?'delQuick':'useQuick'}" data-i="${i}">${ui.qedit?'✕':(t.type==='transfer'?'🔁':ICON[t.cat]||'📦')} ${lab(t)}</button>`).join('')}
   ${ui.qedit?'':ui.sugs.map((t,i)=>`<button class="sug" data-act="sug" data-i="${i}">${ICON[t.cat]||'📦'} ${lab(t)}</button>`).join('')}</div>`;
 }
+/* Chạm vào một danh mục trong "Chi vào đâu" để xem các khoản chi bên trong */
+function catItems(scope,c,list){if(ui.catOpen!==scope+'|'+c)return '';
+  const l=list.filter(t=>t.cat===c).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
+  return `<div class="citems" data-act="asNoop">${l.map(t=>`<div class="ci"><span class="cd">${dm(t.date)}</span><span class="cn">${esc(t.note||t.cat)}<small>${esc(accName(t.acc))}${isOnce(t)?' · 🎁':''}</small></span><b>${fmt(t.amount)}</b></div>`).join('')}</div>`}
+const catAttr=(scope,c)=>`data-act="catOpen" data-k="${esc(scope+'|'+c)}" role="button" aria-expanded="${ui.catOpen===scope+'|'+c}"`;
+const catChev=(scope,c)=>`<small class="muted cchev">${ui.catOpen===scope+'|'+c?'▴':'▾'}</small>`;
 /* Bảng chi vào đâu trong tuần đang xem (theo dải T2–CN ở trên) */
 function weekCatHtml(D){
   const T=today(),mon=addDays(D,-((parseD(D).getDay()+6)%7)),sun=addDays(mon,6),end=sun<T?sun:T,cur=T>=mon&&T<=sun;
@@ -733,7 +741,7 @@ function weekCatHtml(D){
   const cmp=prev?(()=>{const d=tot-prev,p=Math.round(Math.abs(d)/prev*100);return d?`<span class="${d>0?'late':'in'}">${d>0?'▲':'▼'} ${p}%</span> so với cùng kỳ tuần trước`:'Bằng cùng kỳ tuần trước'})():'';
   return `<div class="card wkcat"><button class="ch wkh" data-act="wkCat" aria-expanded="${open}"><h3>📊 Chi tuần ${cur?'này':dm(mon)+' – '+dm(sun)} <small class="muted">${open?'▴':'▾'}</small></h3><b class="out">−${fmt(tot)}</b></button>
     ${open?`<p class="hint" style="margin:2px 0 6px">${dm(mon)} – ${dm(sun)}${tot?` · TB ${fmt(Math.round(tot/days))}/ngày`:''}${cmp?' · '+cmp:''}</p>
-    ${rows.length?rows.map(([c,o])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)} <small class="muted">${o.n} khoản · ${Math.round(o.v/tot*100)}%</small></span><b>${fmt(o.v)}</b></div><div class="bar"><i style="width:${o.v/max*100}%;background:var(--red)"></i></div></div>`).join('')
+    ${rows.length?rows.map(([c,o])=>`<div class="cat" ${catAttr('w'+mon,c)}><div class="t"><span>${ICON[c]||'📦'} ${esc(c)} <small class="muted">${o.n} khoản · ${Math.round(o.v/tot*100)}%</small> ${catChev('w'+mon,c)}</span><b>${fmt(o.v)}</b></div><div class="bar"><i style="width:${o.v/max*100}%;background:var(--red)"></i></div>${catItems('w'+mon,c,wt)}</div>`).join('')
       :`<div class="empty">Tuần này chưa có khoản chi.</div>`}`:''}</div>`;
 }
 const accOptions=(sel,ex)=>state.accounts.filter(a=>a.id!==ex).map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('');
@@ -861,7 +869,7 @@ function viewMonth(){
     ${mvs.map(i=>fixRow(i,i.week)).join('')}<p class="hint">Chuyển giữa các tài khoản của bạn, không tính là thu hay chi. Chạm tên khoản để sửa.</p></div>`:''}
   <div class="card"><div class="ch"><h3>Thu hằng tháng</h3><small class="muted">${ins.length?(left(ins)?'Còn chờ nhận '+fmt(left(ins)):'Đã nhận hết ✓'):''}</small></div>
     ${ins.map(i=>fixRow(i)).join('')||'<div class="empty">Chưa có khoản nào</div>'}${fixForm('income')}</div>
-  ${fut?'':`<div class="card"><h3>Chi vào đâu</h3>${rows.length?rows.map(([c,v])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${v/max*100}%"></i></div></div>`).join(''):`<div class="empty">Chưa có khoản chi.</div>`}</div>
+  ${fut?'':`<div class="card"><h3>Chi vào đâu</h3>${rows.length?rows.map(([c,v])=>`<div class="cat" ${catAttr('m'+mk,c)}><div class="t"><span>${ICON[c]||'📦'} ${esc(c)} ${catChev('m'+mk,c)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${v/max*100}%"></i></div>${catItems('m'+mk,c,mt.filter(isSpend))}</div>`).join(''):`<div class="empty">Chưa có khoản chi.</div>`}</div>
   ${interestCard(mk)}`}`;
 }
 function interestCard(mk){
@@ -959,7 +967,7 @@ function accSheetHtml(){
   <div class="pnav"><button data-act="asNav" data-d="-1" aria-label="Kỳ trước">‹</button><b>${label}</b><button data-act="asNav" data-d="1" ${s.off>=0?'disabled':''} aria-label="Kỳ sau">›</button></div>
   <div class="stats3"><div><small>Chi tiêu</small><b class="out">${fmt(spent)}</b></div><div><small>Thu vào</small><b class="in">${fmt(inc)}</b></div><div><small>${debt?'Nợ thay đổi':'Số dư thay đổi'}</small><b>${debt?(net<0?'+':net>0?'−':'')+fmt(Math.abs(net)):(net>0?'+':net<0?'−':'')+fmt(Math.abs(net))}</b></div></div>
   ${spent?`<p class="hint">Trung bình chi ${fmt(Math.round(spent/days))}/ngày · ${exp.length} khoản chi</p>`:''}
-  ${rows.length?`<div class="dh"><span>CHI VÀO ĐÂU</span></div>${rows.map(([c,v])=>`<div class="cat"><div class="t"><span>${ICON[c]||'📦'} ${esc(c)}</span><b>${fmt(v)} <small class="muted">${Math.round(v/spent*100)}%</small></b></div><div class="bar"><i style="width:${v/mx*100}%;background:var(--red)"></i></div></div>`).join('')}`:''}
+  ${rows.length?`<div class="dh"><span>CHI VÀO ĐÂU</span></div>${rows.map(([c,v])=>`<div class="cat" ${catAttr('a'+a.id+from,c)}><div class="t"><span>${ICON[c]||'📦'} ${esc(c)} ${catChev('a'+a.id+from,c)}</span><b>${fmt(v)} <small class="muted">${Math.round(v/spent*100)}%</small></b></div><div class="bar"><i style="width:${v/mx*100}%;background:var(--red)"></i></div>${catItems('a'+a.id+from,c,exp)}</div>`).join('')}`:''}
   ${txs.length?Object.entries(groups).map(([d,l])=>{const dn=l.reduce((v,t)=>v+sg(t),0);return `<div class="dh"><span>${d===T?'Hôm nay':WD[parseD(d).getDay()]}, ${dmy(d)}</span><span>${dn>0?'+':dn<0?'−':''}${fmt(Math.abs(dn))}</span></div><ul class="list">${l.map(row).join('')}</ul>`}).join('')
     :`<div class="empty" style="margin-top:14px">Không có giao dịch nào với tài khoản này trong ${s.per==='week'?'tuần':'tháng'} này.</div>`}`;
 }
@@ -1503,6 +1511,7 @@ const ACT={
   asNav(el){ui.accSheet.off=Math.min(0,ui.accSheet.off+(+el.dataset.d));renderSheet()},
   asClose(){ui.accSheet=null;ui.linkFix=null;renderSheet()},
   asNoop(){},
+  catOpen(el){const k=el.dataset.k;ui.catOpen=ui.catOpen===k?null:k;if(el.closest('.asheet'))renderSheet();else render()},
   onceCat(el){const c=el.dataset.c,l=onceCats().slice(),i=l.indexOf(c);if(i>=0)l.splice(i,1);else l.push(c);state.onceCats=l;persist();render()},
   wantNew(){ui.wantForm={};render()},
   wantCancel(){ui.wantForm=null;render()},
